@@ -24,7 +24,7 @@ export function CompanyLoadCard(props: CompanyLoadCardProps) {
     <section className="company-load-card">
       <div className="section-header">
         <h3>{title}</h3>
-        <span className="muted">avg {companyLoad.avg.toFixed(1)}% · max {companyLoad.max.toFixed(1)}%</span>
+        <span className="muted">{t.planAvg} {companyLoad.avg.toFixed(1)}% · {t.planPeak} {companyLoad.max.toFixed(1)}%</span>
       </div>
       <div className="company-load-chart">
         {calendarSegments.map((segment) => (
@@ -69,16 +69,16 @@ export function CompanyLoadCard(props: CompanyLoadCardProps) {
           />
         ))}
         {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-        {dayMarkers.map((marker) => (
-          <span key={marker.key} className="day-marker" style={{ left: marker.left }} title={marker.title}>
+        {dayMarkers.map((marker, index) => (
+          <span key={marker.key} className="day-marker" data-tick={index % 4} style={{ left: marker.left }} title={marker.title}>
             {marker.label}
           </span>
         ))}
       </div>
-      <div className="month-grid">
+      <div className="month-grid" style={{ gridTemplateColumns: months.map((_, i) => `${new Date(Date.UTC(selectedYear, i + 1, 0)).getUTCDate()}fr`).join(' ') }}>
         {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-        {months.map((month) => (
-          <span key={month}>{month}</span>
+        {months.map((month, i) => (
+          <span key={month} className="month-label" title={month} aria-label={month}><span>{month}</span><abbr>{String(i + 1).padStart(2, '0')}</abbr></span>
         ))}
       </div>
     </section>

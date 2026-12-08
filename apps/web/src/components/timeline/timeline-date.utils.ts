@@ -90,12 +90,12 @@ export function buildCalendarSegments(params: {
 }
 
 export function getTodayPosition(selectedYear: number, now = new Date()) {
-  if (now.getFullYear() !== selectedYear) {
+  if (now.getUTCFullYear() !== selectedYear) {
     return null;
   }
 
   const start = new Date(Date.UTC(selectedYear, 0, 1));
-  const end = new Date(Date.UTC(selectedYear, 11, 31));
+  const end = new Date(Date.UTC(selectedYear + 1, 0, 1));
   const total = end.getTime() - start.getTime();
   const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const fromStart = current.getTime() - start.getTime();

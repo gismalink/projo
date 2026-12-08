@@ -175,7 +175,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
   }, [detail?.teamTemplate?.id, draftCode, draftEndDate, draftName, draftStartDate, draftTeamTemplateId, isProjectEditOpen, onAutoSaveProjectMeta, row.code, row.endDate, row.id, row.name, row.startDate]);
 
   const editProjectTooltip = `${t.editProjectMeta}: ${row.code}`;
-  const copyProjectTooltip = `${t.copyProjectSpace}: ${row.code}`;
+  const copyProjectTooltip = `${t.copyTimelineProject}: ${row.code}`;
 
   const handleRowBackgroundClick = (event: ReactMouseEvent) => {
     const target = event.target as HTMLElement | null;
@@ -228,7 +228,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
                     <Icon name="arrow-down" />
                   </button>
                 </TooltipAnchor>
-                <strong>
+                <strong title={`${row.code} · ${row.name}`}>
                   {row.code} · {row.name}
                 </strong>
                 {detail?.teamTemplate?.name ? <span className="timeline-template-chip">{detail.teamTemplate.name}</span> : null}
@@ -296,13 +296,13 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
                           type="button"
                           className="project-edit-delete-btn"
                           onClick={() => {
-                            if (!window.confirm(`${t.deleteProject}?`)) return;
+                            if (!window.confirm(`${t.deleteTimelineProject} «${row.name}»?`)) return;
                             void onDeleteProject(row.id);
                             setIsProjectEditOpen(false);
                           }}
                         >
                           <Icon name="trash" size={14} />
-                          <span>{t.deleteProject}</span>
+                          <span>{t.deleteTimelineProject}</span>
                         </button>
                       </div>
                     </div>

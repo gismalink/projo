@@ -2,7 +2,7 @@ import { Dispatch, SetStateAction, useState, lazy, Suspense } from 'react';
 import { AdminOverviewResponse, api, GradeItem } from '../../api/client';
 import { DEFAULT_EMPLOYEE_STATUS, DEFAULT_VACATION_TYPE } from '../../constants/app.constants';
 import { DEFAULT_DATE_INPUTS } from '../../constants/seed-defaults.constants';
-import { isoToInputDate, roleColorOrDefault, timelineStyle, useAppData, utilizationColor } from '../../hooks/useAppData';
+import { isoToInputDate, roleColorOrDefault, useAppData, utilizationColor } from '../../hooks/useAppData';
 import { AdminUsersTable } from '../admin/AdminUsersTable';
 import { AssignmentModal } from '../modals/AssignmentModal';
 import { EmployeeCreateModal } from '../modals/EmployeeCreateModal';
@@ -293,7 +293,6 @@ export function CompanyTabsContent({
           }}
           onMoveProject={app.handleMoveProject}
           onAdjustProjectPlan={app.handleAdjustProjectPlan}
-          timelineStyle={timelineStyle}
           isoToInputDate={isoToInputDate}
         />
       ) : null}

@@ -150,12 +150,23 @@
 .month-grid {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(12, minmax(30px, 1fr));
+  min-width: 0;
   gap: 0;
   font-size: 0.75rem;
   color: var(--ios-text-secondary);
   font-weight: 600;
   padding: 0.05rem 0;
+}
+
+.month-label abbr {
+  display: none;
+}
+@container (max-width: 850px) {
+  .day-marker[data-tick="1"], .day-marker[data-tick="3"] { display: none; }
+}
+@container (max-width: 480px) {
+  .day-marker[data-tick="2"], .month-label > span { display: none; }
+  .month-label abbr { display: inline; }
 }
 
 .day-grid {
@@ -188,13 +199,11 @@
 }
 
 .company-load-card {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  container-type: inline-size;
   border: 1px solid var(--ios-border);
   border-radius: 14px;
   background: var(--ios-surface-strong);
-  padding: 0.4rem 0.5rem;
+  padding: 0.4rem calc(0.7rem + 1px);
   box-shadow: var(--ios-shadow-soft);
 }
 
@@ -291,6 +300,9 @@
 }
 
 .timeline-year-row {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   width: 100%;
 }
 
@@ -529,6 +541,7 @@
 
 .timeline-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.22rem;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -546,6 +559,7 @@
 }
 
 .timeline-meta-controls {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -555,9 +569,8 @@
   background: rgba(255, 255, 255, 0.75);
 
   @include responsive.down(vars.$bp-sm) {
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: wrap;
+    max-width: 100%;
+    flex-wrap: nowrap;
   }
 }
 
@@ -646,6 +659,10 @@
 }
 
 .timeline-meta-topline {
+  position: relative;
+  @include responsive.down(vars.$bp-sm) {
+    flex-wrap: wrap;
+  }
   width: 100%;
   display: flex;
   align-items: center;
@@ -660,9 +677,9 @@
   min-width: 0;
 
   @include responsive.down(vars.$bp-sm) {
-    width: 100%;
+    margin-left: auto;
     gap: 0.45rem;
-    justify-content: space-between;
+    justify-content: flex-end;
     flex-wrap: wrap;
   }
 }
@@ -784,7 +801,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  position: relative;
 }
 
 .project-fact-tooltip-anchor {
@@ -802,9 +818,9 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .project-edit-popover {
   position: absolute;
-  right: 2.1rem;
+  right: 0;
   top: calc(100% + 0.25rem);
-  min-width: 470px;
+  width: min(100%, 750px);
   border: 1px solid var(--ios-border);
   border-radius: 12px;
   background: var(--ios-surface-strong);
@@ -813,15 +829,13 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   z-index: 10;
 
   @include responsive.down(vars.$bp-md) {
-    right: 0;
-    min-width: 0;
-    width: min(100vw - 2rem, 520px);
+    width: min(100%, 520px);
   }
 }
 
 .project-edit-row {
   display: grid;
-  grid-template-columns: 110px minmax(150px, 1fr) 128px 128px minmax(140px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
   gap: 0.35rem;
 
   @include responsive.down(vars.$bp-md) {
@@ -831,6 +845,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .project-edit-row input,
 .project-edit-row select {
+  min-width: 0;
   min-height: 32px;
   padding: 0.35rem 0.5rem;
 }
@@ -879,7 +894,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .project-card {
   margin-top: 0.55rem;
   border-top: 1px solid var(--ios-border);
-  padding: 0.55rem 0.7rem 0.7rem;
+  padding: 0.55rem calc(0.7rem + 1px) 0.7rem;
   display: grid;
   gap: 0.45rem;
   background: rgba(255, 255, 255, 0.6);
@@ -909,7 +924,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  padding: 0.12rem 0.4rem;
+  padding: 0.12rem 0;
 }
 
 .assignment-item.highlighted {
@@ -1049,6 +1064,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-item-header {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   gap: 0.4rem;
@@ -1106,9 +1122,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-remove-btn {
-  position: absolute;
-  right: -30px;
-  top: 8px;
+  flex: 0 0 22px;
   width: 22px;
   height: 22px;
   border-radius: 999px;
@@ -1120,18 +1134,21 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   color: var(--ios-text-secondary);
   background: rgba(255, 255, 255, 0.7);
   opacity: 0;
-  visibility: hidden;
-  pointer-events: auto;
+  pointer-events: none;
   transition: opacity 0.15s ease 0.28s, transform 0.15s ease 0.28s, visibility 0s linear 0.43s;
   transform: translateX(-4px);
 }
 
 .assignment-item:hover .assignment-remove-btn,
-.assignment-remove-btn:focus-visible {
+.assignment-item:focus-within .assignment-remove-btn {
   opacity: 1;
-  visibility: visible;
+  pointer-events: auto;
   transform: translateX(0);
   transition-delay: 0s, 0s, 0s;
+}
+
+@media (hover: none) {
+  .assignment-remove-btn { opacity: 1; pointer-events: auto; transform: none; }
 }
 
 .assignment-remove-btn:hover {
@@ -1329,6 +1346,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .bar.project-plan-bar {
+  padding: 0;
   top: 0;
   bottom: 0;
   height: auto;

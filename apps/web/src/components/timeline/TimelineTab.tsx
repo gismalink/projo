@@ -1,4 +1,5 @@
-import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { yearRangeStyle } from './year-range';
+import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, GradeItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
 import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
 import { BenchColumn } from './BenchColumn';
@@ -9,7 +10,6 @@ import { TimelineToolbar } from './TimelineToolbar';
 import {
   ASSIGNMENT_DRAG_THRESHOLD_PX,
   ASSIGNMENT_EDGE_WIDTH_PX,
-  ASSIGNMENT_MIN_WIDTH_PERCENT,
   MS_PER_DAY,
   TIMELINE_FALLBACK_COLOR_HEX,
 } from './timeline.constants';
@@ -75,7 +75,6 @@ type TimelineTabProps = {
     shiftDays: number,
     mode: 'move' | 'resize-start' | 'resize-end',
   ) => Promise<void>;
-  timelineStyle: (row: ProjectTimelineRow) => { left: string; width: string };
   isoToInputDate: (value: string) => string;
 };
 
@@ -118,7 +117,6 @@ export function TimelineTab(props: TimelineTabProps) {
     onUpdateAssignmentCurve,
     onMoveProject,
     onAdjustProjectPlan,
-    timelineStyle,
     isoToInputDate,
   } = props;
 
@@ -417,22 +415,10 @@ export function TimelineTab(props: TimelineTabProps) {
       return `${amount.toFixed(2)} ${currency}`;
     }
   };
-  const assignmentStyle = (startDate: string, endDate: string) => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const startInYear = new Date(Date.UTC(selectedYear, 0, 1));
-    const endInYear = new Date(Date.UTC(selectedYear, 11, 31));
-    const effectiveStart = start < startInYear ? startInYear : start;
-    const effectiveEnd = end > endInYear ? endInYear : end;
-    const totalDays = Math.max(1, Math.floor((endInYear.getTime() - startInYear.getTime()) / MS_PER_DAY));
-    const startOffset = Math.floor((effectiveStart.getTime() - startInYear.getTime()) / MS_PER_DAY) / totalDays;
-    const endOffset = Math.floor((effectiveEnd.getTime() - startInYear.getTime()) / MS_PER_DAY) / totalDays;
-
-    return {
-      left: `${Math.max(0, startOffset * 100).toFixed(2)}%`,
-      width: `${Math.max((endOffset - startOffset) * 100, ASSIGNMENT_MIN_WIDTH_PERCENT).toFixed(2)}%`,
-    };
-  };
+  const assignmentStyle = useCallback(
+    (startDate: string, endDate: string) => yearRangeStyle(selectedYear, startDate, endDate),
+    [selectedYear],
+  );
 
   const beginAssignmentDrag = (
     event: ReactMouseEvent,
@@ -1092,20 +1078,11 @@ export function TimelineTab(props: TimelineTabProps) {
 
                   const dragPreview = dragState && dragState.projectId === row.id ? resolveDragDates(dragState) : null;
                   const pendingPreview = pendingPlanPreview && pendingPlanPreview.projectId === row.id ? pendingPlanPreview : null;
-                  const style =
-                    dragPreview
-                      ? timelineStyle({
-                          ...row,
-                          startDate: dragPreview.nextStart.toISOString(),
-                          endDate: dragPreview.nextEnd.toISOString(),
-                        })
-                      : pendingPreview
-                        ? timelineStyle({
-                            ...row,
-                            startDate: pendingPreview.nextStart.toISOString(),
-                            endDate: pendingPreview.nextEnd.toISOString(),
-                          })
-                        : timelineStyle(row);
+                  const preview = dragPreview ?? pendingPreview;
+                  const style = assignmentStyle(
+                    preview?.nextStart.toISOString() ?? row.startDate,
+                    preview?.nextEnd.toISOString() ?? row.endDate,
+                  );
                   const isExpanded =
                     !shouldCollapseProjectsForBenchDrag && (expandedSet.has(row.id) || forcedExpandedProjectIdSet.has(row.id));
                   const detail = projectDetails[row.id];

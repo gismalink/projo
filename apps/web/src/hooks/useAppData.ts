@@ -1,7 +1,7 @@
 import { useAppDerivedData } from './useAppDerivedData';
 import { useAppHandlers } from './useAppHandlers';
 import { useAppState } from './useAppState';
-export { isoToInputDate, roleColorOrDefault, timelineStyle, utilizationColor } from './app-helpers';
+export { isoToInputDate, roleColorOrDefault, utilizationColor } from './app-helpers';
 
 type UseAppDataParams = {
   t: Record<string, string>;
