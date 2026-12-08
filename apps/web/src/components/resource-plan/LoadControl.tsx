@@ -1,62 +1,79 @@
 import { useState } from 'react';
 import type { ResourcePlan } from '@projo/shared';
+import type { DepartmentItem } from '../../api/client';
+import type { Role } from '../../pages/app-types';
+import { TeamFilterTags, type TeamFilterTag } from '../personnel/TeamFilterTags';
 import { months } from './format';
-export function LoadControl({ plan }: { plan: ResourcePlan }) {
-  const [departmentId, setDepartmentId] = useState('');
-  const [roleId, setRoleId] = useState('');
+export type LoadFilterCatalog = { departments: DepartmentItem[]; roles: Role[] };
+export function LoadControl({
+  plan,
+  departments,
+  roles,
+  t,
+}: LoadFilterCatalog & { plan: ResourcePlan; t: Record<string, string> }) {
+  const [departmentId, setDepartmentId] = useState<string | null>(null);
+  const [roleIds, setRoleIds] = useState<string[]>([]);
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [detail, setDetail] = useState<{ id: string; m: number } | null>(null);
   const eligible = plan.employees.filter((e) => e.eligible.some(Boolean));
-  const departments = new Map(
-    eligible.filter((e) => e.departmentId !== null).map((e) => [e.departmentId!, e.department]),
-  );
-  const roles = new Map(eligible.map((e) => [e.roleId, e.role]));
+  const departmentTags = new Map<string, TeamFilterTag>();
+  const roleTags = new Map<string, TeamFilterTag>();
+  for (const employee of eligible) {
+    const id = employee.departmentId ?? 'unassigned';
+    const department = departmentTags.get(id);
+    if (department) department.count++;
+    else
+      departmentTags.set(id, {
+        id,
+        name: employee.department || 'Без отдела',
+        count: 1,
+        colorHex: departments.find((d) => d.id === id)?.colorHex,
+      });
+    const role = roleTags.get(employee.roleId);
+    if (role) role.count++;
+    else {
+      const entry = roles.find((r) => r.id === employee.roleId);
+      roleTags.set(employee.roleId, {
+        id: employee.roleId,
+        name: employee.role,
+        shortName: entry?.shortName,
+        colorHex: entry?.colorHex,
+        count: 1,
+      });
+    }
+  }
   const employees = eligible.filter(
     (e) =>
       (!departmentId || (e.departmentId ?? 'unassigned') === departmentId) &&
-      (!roleId || e.roleId === roleId) &&
+      (!roleIds.length || roleIds.includes(e.roleId)) &&
       (!onlyDiff || e.eligible.some((active, month) => active && e.totals[month] !== 100)),
   );
   const person = employees.find((e) => e.id === detail?.id);
-  const byName = (a: [string, string], b: [string, string]) => a[1].localeCompare(b[1], 'ru');
   return (
     <>
       <div className="resource-filters" role="group" aria-label="Фильтры загрузки">
-        <label>
-          Отдел
-          <select
-            value={departmentId}
-            onChange={(event) => {
-              setDepartmentId(event.target.value);
-              setDetail(null);
-            }}
-          >
-            <option value="">Все отделы</option>
-            {[...departments].sort(byName).map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-            {eligible.some((e) => !e.departmentId) && <option value="unassigned">Без отдела</option>}
-          </select>
-        </label>
-        <label>
-          Роль
-          <select
-            value={roleId}
-            onChange={(event) => {
-              setRoleId(event.target.value);
-              setDetail(null);
-            }}
-          >
-            <option value="">Все роли</option>
-            {[...roles].sort(byName).map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TeamFilterTags
+          t={t}
+          departments={[...departmentTags.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'))}
+          roles={[...roleTags.values()].sort(
+            (a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'),
+          )}
+          department={departmentId}
+          selectedRoles={roleIds}
+          selectDepartment={(id) => {
+            setDepartmentId(id);
+            setDetail(null);
+          }}
+          toggleRole={(id) => {
+            setRoleIds((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]));
+            setDetail(null);
+          }}
+          clear={() => {
+            setDepartmentId(null);
+            setRoleIds([]);
+            setDetail(null);
+          }}
+        />
         <label className="resource-checkbox">
           <input
             type="checkbox"

@@ -250,7 +250,7 @@ export function CompanyTabsContent({
       )}
       {app.activeTab === 'timeline' && resources && app.token && (
         <Suspense fallback={<p>Загрузка ресурсного плана…</p>}>
-          <ResourcePanel key={app.token} token={app.token} year={app.selectedYear} onYearChange={app.setSelectedYear} t={t} />
+          <ResourcePanel key={app.token} token={app.token} year={app.selectedYear} onYearChange={app.setSelectedYear} departments={app.departments} roles={app.roles} t={t} />
         </Suspense>
       )}
       {app.activeTab === 'timeline' && !resources ? (

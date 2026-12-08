@@ -3,30 +3,27 @@ import type { ResourcePlan } from '@projo/shared';
 import { API_URL, request, uploadResourcePlan } from '../../api/client';
 import { requestSignal } from '../../api/session';
 import { YearSwitcher } from '../YearSwitcher';
-import { LoadControl } from './LoadControl';
+import { LoadControl, type LoadFilterCatalog } from './LoadControl';
 import './resources.scss';
 
 type Preview = { digest: string; counts: { employees: number; projects: number; assignments: number } };
 
-type ResourcePanelProps = {
+type ResourcePanelProps = LoadFilterCatalog & {
   token: string;
   year: number;
   onYearChange: (year: number) => void;
   t: Record<string, string>;
 };
 
-export function ResourcePanel({ token, year, onYearChange, t }: ResourcePanelProps) {
+export function ResourcePanel(props: ResourcePanelProps) {
   return (
     <section className="resource-panel">
-      <header>
-        <h2>Контроль загрузки</h2>
-        <YearSwitcher year={year} onChange={onYearChange} t={t} min={1900} max={2200} />
-      </header>
-      <YearPlan key={year} token={token} year={year} />
+      <YearPlan key={props.year} {...props} />
     </section>
   );
 }
-function YearPlan({ token, year }: { token: string; year: number }) {
+
+function YearPlan({ token, year, onYearChange, t, departments, roles }: ResourcePanelProps) {
   const path = '/resource-plan/' + year;
   const [plan, setPlan] = useState<ResourcePlan | null>(null);
   const [busy, setBusy] = useState(false),
@@ -96,36 +93,42 @@ function YearPlan({ token, year }: { token: string; year: number }) {
       {error && <p role="alert">{error}</p>}
     </>
   );
+  const toolbar = (
+    <header>
+      {plan?.owner && (
+        <label>
+          Импорт XLSX{' '}
+          <input
+            type="file"
+            accept=".xlsx"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              setPending(null);
+              if (file) void run(async () => setPending({ file, preview: await upload(file) }));
+            }}
+          />
+        </label>
+      )}
+      <YearSwitcher year={year} onChange={onYearChange} t={t} min={1900} max={2200}>
+        <button type="button" disabled={!plan || busy} onClick={() => void run(exportFile)}>
+          Скачать XLSX
+        </button>
+      </YearSwitcher>
+    </header>
+  );
   if (!plan)
     return (
       <>
+        {toolbar}
         {feedback}
         {!error ? 'Загрузка плана…' : <button onClick={() => void run(reload)}>Повторить</button>}
       </>
     );
   return (
     <>
-      <div className="resource-tools">
-        <button disabled={busy} onClick={() => void run(exportFile)}>
-          Скачать XLSX
-        </button>
-        {plan.owner && (
-          <label>
-            Импорт XLSX{' '}
-            <input
-              type="file"
-              accept=".xlsx"
-              disabled={busy}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                setPending(null);
-                if (file) void run(async () => setPending({ file, preview: await upload(file) }));
-              }}
-            />
-          </label>
-        )}
-      </div>
+      {toolbar}
       {feedback}
       {pending && (
         <aside>
@@ -175,7 +178,7 @@ function YearPlan({ token, year }: { token: string; year: number }) {
           Показывать наблюдателям оклады и бюджеты этого плана
         </label>
       )}
-      <LoadControl plan={plan} />
+      <LoadControl plan={plan} departments={departments} roles={roles} t={t} />
     </>
   );
 }

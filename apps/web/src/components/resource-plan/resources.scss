@@ -2,7 +2,6 @@
   padding: 1rem;
 }
 .resource-panel header,
-.resource-tools,
 .resource-filters,
 .resource-navigation {
   display: flex;
@@ -12,24 +11,26 @@
   margin: 0.75rem 0;
 }
 .resource-panel header {
-  justify-content: space-between;
+  justify-content: flex-end;
+}
+.resource-panel header > label {
+  margin-right: auto;
 }
 .resource-panel h2,
 .resource-panel h3 {
   margin: 0.4rem 0;
 }
-.resource-navigation button[aria-pressed='true'],
-.resource-panel button[aria-pressed='true'] {
+.resource-navigation button[aria-pressed='true'] {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 .resource-filters {
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: flex-start;
 }
-.resource-filters select {
-  min-width: 10rem;
-  max-width: 100%;
+.resource-filters .department-filter-row {
+  margin-bottom: 0;
 }
 .resource-panel .resource-checkbox {
   display: inline-flex;
