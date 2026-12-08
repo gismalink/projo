@@ -2,8 +2,7 @@
   padding: 1rem;
 }
 .resource-panel header,
-.resource-filters,
-.resource-navigation {
+.resource-filters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -19,11 +18,6 @@
 .resource-panel h2,
 .resource-panel h3 {
   margin: 0.4rem 0;
-}
-.resource-navigation button[aria-pressed='true'] {
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 .resource-filters {
   flex-direction: column;

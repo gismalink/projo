@@ -2,6 +2,13 @@
 @use './responsive' as responsive;
 @use './variables' as vars;
 
+.resource-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.75rem 0;
+}
+
 .timeline-layout {
   display: grid;
   grid-template-columns: 1fr;

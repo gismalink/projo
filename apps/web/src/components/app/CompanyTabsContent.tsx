@@ -241,11 +241,11 @@ export function CompanyTabsContent({
 
       {app.activeTab === 'timeline' && app.token && (
         <nav className="resource-navigation" aria-label="Представление плана">
-          <button type="button" aria-pressed={!resources} onClick={()=>{
+          <button type="button" className={resources ? 'tab' : 'tab active'} aria-pressed={!resources} onClick={()=>{
             setResources(false);
             if(resources && app.token)void app.refreshData(app.token,app.selectedYear).catch(e=>app.pushToast(e.message));
           }}>Таймлайн</button>
-          <button type="button" aria-pressed={resources} onClick={()=>setResources(true)}>Ресурсный план</button>
+          <button type="button" className={resources ? 'tab active' : 'tab'} aria-pressed={resources} onClick={()=>setResources(true)}>Ресурсный план</button>
         </nav>
       )}
       {app.activeTab === 'timeline' && resources && app.token && (
