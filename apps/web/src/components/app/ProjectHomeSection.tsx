@@ -7,21 +7,12 @@ type ProjectHomeSectionProps = {
   myProjectSpaces: ProjectSpaceItem[];
   sharedProjectSpaces: ProjectSpaceItem[];
   canSeedDemoWorkspace: boolean;
-  onOpenProject: (projectId: string) => Promise<void>;
+  onOpenProject: (projectId: string, previewYear: number) => Promise<void>;
   onCopyProjectSpaceCard: (projectId: string, sourceName: string) => Promise<void>;
   onOpenProjectSettingsById: (projectId: string) => Promise<void>;
   onCreateDemoProjectSpaceCard: () => Promise<void>;
   onCreateProjectSpaceCard: () => Promise<void>;
-  renderPlanStats: (
-    projectsCount: number,
-    totalAllocationPercent: number,
-    peakAllocationPercent: number,
-    monthlyLoadStats: Array<{
-      month: number;
-      avgAllocationPercent: number;
-      peakAllocationPercent: number;
-    }>,
-  ) => ReactNode;
+  renderPlanStats: (plan: ProjectSpaceItem) => ReactNode;
 };
 
 export function ProjectHomeSection({
@@ -42,7 +33,7 @@ export function ProjectHomeSection({
         <h4>{t.myProjects}</h4>
         <div className="project-space-grid">
           {myProjectSpaces.map((item) => (
-            <div key={item.id} className="project-space-card" onClick={() => void onOpenProject(item.id)}>
+            <div key={item.id} className="project-space-card" onClick={() => void onOpenProject(item.id, item.previewYear)}>
               <div className="project-space-card-topline">
                 <strong>{item.name}</strong>
                 <div className="project-space-card-actions">
@@ -74,7 +65,7 @@ export function ProjectHomeSection({
                   ) : null}
                 </div>
               </div>
-              {renderPlanStats(item.projectsCount, item.totalAllocationPercent, item.peakAllocationPercent, item.monthlyLoadStats)}
+              {renderPlanStats(item)}
               <span>{item.role}</span>
             </div>
           ))}
@@ -110,7 +101,7 @@ export function ProjectHomeSection({
         ) : (
           <div className="project-space-grid">
             {sharedProjectSpaces.map((item) => (
-              <div key={item.id} className="project-space-card" onClick={() => void onOpenProject(item.id)}>
+              <div key={item.id} className="project-space-card" onClick={() => void onOpenProject(item.id, item.previewYear)}>
                 <div className="project-space-card-topline">
                   <strong>{item.name}</strong>
                   {item.isOwner || item.role === 'EDITOR' ? (
@@ -128,7 +119,7 @@ export function ProjectHomeSection({
                     </button>
                   ) : null}
                 </div>
-                {renderPlanStats(item.projectsCount, item.totalAllocationPercent, item.peakAllocationPercent, item.monthlyLoadStats)}
+                {renderPlanStats(item)}
                 <span>{item.role}</span>
               </div>
             ))}

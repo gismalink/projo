@@ -85,8 +85,8 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     }
   }
 
-  async function loadSession(token: string) {
-    await Promise.all([refreshData(token, state.selectedYear), loadMyCompanies(token), loadMyProjects(token)]);
+  async function loadSession(token: string, year = state.selectedYear) {
+    await Promise.all([refreshData(token, year), loadMyCompanies(token), loadMyProjects(token)]);
   }
 
   async function loadMyProjects(tokenOverride?: string) {
@@ -409,7 +409,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     return false;
   }
 
-  async function handleSwitchProjectSpace(projectId: string) {
+  async function handleSwitchProjectSpace(projectId: string, previewYear?: number) {
     if (!state.token) return;
 
     await runWithErrorToast({
@@ -418,7 +418,8 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         const result = await api.switchProjectSpace(projectId, state.token as string);
         if (sequence !== switchSequence.current) return;
         applyAuthSession(result);
-        await loadSession(result.accessToken);
+        if (previewYear !== undefined) state.setSelectedYear(previewYear);
+        await loadSession(result.accessToken, previewYear);
       },
       fallbackMessage: t.uiSwitchProjectSpaceFailed,
       errorText,

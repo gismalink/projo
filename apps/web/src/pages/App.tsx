@@ -1,5 +1,5 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { AdminOverviewResponse, ApiError, api, GradeItem, ProjectMemberItem } from '../api/client';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { AdminOverviewResponse, api, GradeItem, ProjectMemberItem } from '../api/client';
 import { ToastStack } from '../components/ToastStack';
 import { AccountModal } from '../components/modals/AccountModal';
 import { AuthGate } from '../components/modals/AuthGate';
@@ -28,7 +28,6 @@ function buildTimestampedName(prefix: string) {
 
 export function App() {
   const SUPER_ADMIN_EMAIL = 'gismalink@gmail.com';
-  const isAiImportEnabled = (import.meta.env.VITE_IMPORT_AI_ENABLED ?? 'true').toLowerCase() === 'true';
 
   const [lang, setLang] = useState<Lang>('ru');
   const [grades, setGrades] = useState<GradeItem[]>([]);
@@ -56,19 +55,6 @@ export function App() {
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [adminOverview, setAdminOverview] = useState<AdminOverviewResponse | null>(null);
   const [isAdminOverviewLoading, setIsAdminOverviewLoading] = useState(false);
-  const [aiQuestion, setAiQuestion] = useState('');
-  const [aiAnswer, setAiAnswer] = useState('');
-  const [aiSourceFile, setAiSourceFile] = useState<File | null>(null);
-  const [aiSheetList, setAiSheetList] = useState<string[]>([]);
-  const [aiSelectedSheet, setAiSelectedSheet] = useState('');
-  const [isAiAsking, setIsAiAsking] = useState(false);
-  const [isAiNormalizing, setIsAiNormalizing] = useState(false);
-  const [aiNormalizeStatus, setAiNormalizeStatus] = useState('');
-  const [aiRawDownload, setAiRawDownload] = useState<{
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  } | null>(null);
   const t = TEXT[lang];
   const locale = LOCALE_BY_LANG[lang];
 
@@ -356,8 +342,8 @@ export function App() {
     await app.handleCopyProjectSpace(projectId, copiedName);
   };
 
-  const handleOpenProject = async (projectId: string) => {
-    await app.handleSwitchProjectSpace(projectId);
+  const handleOpenProject = async (projectId: string, previewYear: number) => {
+    await app.handleSwitchProjectSpace(projectId, previewYear);
     setIsProjectHomeOpen(false);
     setIsProjectSettingsOpen(false);
   };
@@ -400,167 +386,6 @@ export function App() {
 
   const handleImportCompanyXlsx = async (file: File) => {
     await app.handleImportCompanyXlsx(file);
-  };
-
-  const handleAiSourceFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] ?? null;
-    event.currentTarget.value = '';
-
-    setAiSourceFile(file);
-    setAiSheetList([]);
-    setAiSelectedSheet('');
-    setAiNormalizeStatus('');
-    setAiRawDownload(null);
-
-    if (!file || !app.token) {
-      return;
-    }
-
-    try {
-      const sheetsResponse = await api.listCompanyXlsxImportSheets(file, app.token);
-      const sheets = sheetsResponse.sheets;
-      setAiSheetList(sheets);
-
-      const preferredCandidate = sheets.find((sheet) => {
-        const normalized = sheet.trim().toLowerCase();
-        return normalized.includes('задейств') && !normalized.includes('old');
-      });
-      setAiSelectedSheet(preferredCandidate ?? sheets[0] ?? '');
-    } catch {
-      app.pushToast(t.uiAiAssistantFileReadFailed);
-    }
-  };
-
-  const handleAskAiAssistant = async () => {
-    if (!app.token) return;
-
-    const message = aiQuestion.trim();
-    if (!message) {
-      app.pushToast(t.uiAiAssistantQuestionRequired);
-      return;
-    }
-
-    setIsAiAsking(true);
-    try {
-      const result = await api.askImportAssistant(message, app.token);
-      setAiAnswer(result.answer);
-    } catch {
-      app.pushToast(t.uiAiAssistantAskFailed);
-    } finally {
-      setIsAiAsking(false);
-    }
-  };
-
-  const handleNormalizeWithAi = async () => {
-    if (!app.token) return;
-
-    if (!aiSourceFile) {
-      app.pushToast(t.uiAiAssistantNormalizeFileRequired);
-      return;
-    }
-
-    if (!aiSelectedSheet) {
-      app.pushToast(t.uiAiAssistantNormalizeSheetRequired);
-      return;
-    }
-
-    const destination = window.prompt(t.importDestination, '1')?.trim();
-    if (destination !== '1' && destination !== '2') return;
-    const message = aiQuestion.trim() || t.aiAssistantNormalizeAutoprompt;
-
-    setAiRawDownload(null);
-    setAiNormalizeStatus(`${t.aiAssistantStatusUploading} (1/2)`);
-    setIsAiNormalizing(true);
-    const statusTimers: Array<ReturnType<typeof setTimeout>> = [];
-    statusTimers.push(
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusProcessing} (1/2)`), 350),
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusParsing} (1/2)`), 1200),
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusRetrying} (2/2)`), 4500),
-    );
-
-    try {
-      const result = await api.normalizeAndApplyImportWithAi(message, app.token, {
-        file: aiSourceFile,
-        targetWorkspaceId: destination === '2' ? app.currentWorkspaceId : undefined,
-        sheetName: aiSelectedSheet,
-      });
-
-      setAiRawDownload(result.llmRaw);
-      await app.handleSwitchProjectSpace(result.apply.workspace.id);
-
-      const attemptsText = `${result.attempts.used}/${result.attempts.max}`;
-      setAiNormalizeStatus(
-        `${t.aiAssistantStatusDone} (${attemptsText}) • ${result.apply.company.name} • P:${result.apply.counts.projects} E:${result.apply.counts.employees} A:${result.apply.counts.assignments}`,
-      );
-    } catch (unknownError) {
-      const encodeUtf8ToBase64 = (value: string) => {
-        const bytes = new TextEncoder().encode(value);
-        let binary = '';
-        for (const byte of bytes) {
-          binary += String.fromCharCode(byte);
-        }
-        return btoa(binary);
-      };
-
-      if (unknownError instanceof ApiError) {
-        const payload = unknownError.details as
-          | {
-              llmRaw?: { fileName: string; mimeType: string; fileBase64: string };
-              message?: unknown;
-              error?: unknown;
-              statusCode?: unknown;
-            }
-          | null
-          | undefined;
-
-        const nestedMessage = payload?.message as { llmRaw?: { fileName: string; mimeType: string; fileBase64: string } } | string[] | string | undefined;
-        const rawFromError = payload?.llmRaw ?? (nestedMessage && typeof nestedMessage === 'object' && 'llmRaw' in nestedMessage ? nestedMessage.llmRaw : undefined);
-
-        if (rawFromError?.fileBase64) {
-          setAiRawDownload(rawFromError);
-        } else {
-          const diagnostic = JSON.stringify(
-            {
-              code: unknownError.code,
-              status: unknownError.status,
-              message: unknownError.message,
-              payload: payload ?? null,
-            },
-            null,
-            2,
-          );
-
-          setAiRawDownload({
-            fileName: `llm-error-${Date.now()}.txt`,
-            mimeType: 'text/plain; charset=utf-8',
-            fileBase64: encodeUtf8ToBase64(diagnostic),
-          });
-        }
-      }
-      setAiNormalizeStatus(`${t.aiAssistantStatusFailed} (2/2)`);
-      app.pushToast(t.uiAiAssistantNormalizeFailed);
-    } finally {
-      statusTimers.forEach((timerId) => clearTimeout(timerId));
-      setIsAiNormalizing(false);
-    }
-  };
-
-  const handleDownloadAiRaw = () => {
-    if (!aiRawDownload) return;
-    const binary = atob(aiRawDownload.fileBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-    const blob = new Blob([bytes], { type: aiRawDownload.mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = aiRawDownload.fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
   };
 
   const handleSubmitCompanyModal = async (event: FormEvent) => {
@@ -685,61 +510,6 @@ export function App() {
         onChangeLang={setLang}
       />
 
-      {app.token && isAiImportEnabled ? (
-        <section className="ai-assistant-panel" aria-label={t.aiAssistantTitle}>
-          <div className="ai-assistant-header">{t.aiAssistantTitle}</div>
-          <div className="ai-assistant-controls">
-            <label className="icon-btn" aria-label={t.aiAssistantAttachFile} data-tooltip={t.aiAssistantAttachFile}>
-              <Icon name="upload" />
-              <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={handleAiSourceFileChange} />
-            </label>
-            <div className="ai-assistant-file">{aiSourceFile?.name || t.aiAssistantNoFile}</div>
-            {aiSheetList.length > 0 ? (
-              <select
-                className="lang-select"
-                aria-label={t.aiAssistantSheet}
-                value={aiSelectedSheet}
-                onChange={(event) => setAiSelectedSheet(event.target.value)}
-              >
-                {aiSheetList.map((sheet) => (
-                  <option key={sheet} value={sheet}>
-                    {sheet}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <button
-              type="button"
-              className={`icon-btn magic-wand-btn${isAiNormalizing ? ' is-loading' : ''}`}
-              aria-label={t.aiAssistantNormalize}
-              data-tooltip={t.aiAssistantNormalize}
-              onClick={() => void handleNormalizeWithAi()}
-              disabled={isAiAsking || isAiNormalizing || !aiSourceFile || !aiSelectedSheet}
-            >
-              <Icon name="wand" />
-            </button>
-            {aiNormalizeStatus ? <div className="ai-assistant-status">{aiNormalizeStatus}</div> : null}
-            {aiRawDownload ? (
-              <button type="button" className="btn ghost-btn ai-assistant-download-btn" onClick={handleDownloadAiRaw}>
-                {t.aiAssistantDownloadRaw}
-              </button>
-            ) : null}
-          </div>
-          <div className="ai-assistant-row">
-            <input
-              className="text-input"
-              value={aiQuestion}
-              onChange={(event) => setAiQuestion(event.target.value)}
-              placeholder={t.aiAssistantPlaceholder}
-            />
-            <button type="button" className="btn" onClick={() => void handleAskAiAssistant()} disabled={isAiAsking || isAiNormalizing}>
-              {isAiAsking ? t.aiAssistantAsking : t.aiAssistantAsk}
-            </button>
-          </div>
-          {aiAnswer ? <pre className="ai-assistant-answer">{aiAnswer}</pre> : null}
-        </section>
-      ) : null}
-
       {!app.token ? (
         <AuthGate
           isOpen={!app.token}
@@ -779,19 +549,8 @@ export function App() {
                   onOpenProjectSettingsById={handleOpenProjectSettingsById}
                   onCreateDemoProjectSpaceCard={handleCreateDemoProjectSpaceCard}
                   onCreateProjectSpaceCard={handleCreateProjectSpaceCard}
-                  renderPlanStats={(projectsCount, totalAllocationPercent, peakAllocationPercent, monthlyLoadStats) => {
-                    const monthlyAverageValues = monthlyLoadStats.map((entry) => entry.avgAllocationPercent);
-                    const loadAvg = Number.isFinite(totalAllocationPercent)
-                      ? totalAllocationPercent
-                      : monthlyAverageValues.length > 0
-                        ? monthlyAverageValues.reduce((sum, value) => sum + value, 0) / monthlyAverageValues.length
-                        : 0;
-                    const loadMax = Number.isFinite(peakAllocationPercent)
-                      ? peakAllocationPercent
-                      : monthlyAverageValues.length > 0
-                        ? Math.max(...monthlyAverageValues)
-                        : loadAvg;
-                    const miniChartScaleMax = Math.max(100, loadMax, ...monthlyAverageValues, 1);
+                  renderPlanStats={({ projectsCount, previewYear, hasAssignments, totalAllocationPercent, peakAllocationPercent, monthlyLoadStats }) => {
+                    const miniChartScaleMax = Math.max(100, peakAllocationPercent);
 
                     return (
                       <>
@@ -800,14 +559,15 @@ export function App() {
                             <Icon name="grid" size={12} />
                             <span>{projectsCount}</span>
                           </span>
-                          <span className="project-space-card-stat" data-tooltip={t.planLoadStat}>
+                          <span className="project-space-card-stat">{previewYear}</span>
+                          {hasAssignments && <span className="project-space-card-stat" data-tooltip={t.planLoadStat}>
                             <Icon name="users" size={12} />
-                            <span>{`avg ${loadAvg.toFixed(1)}% · max ${loadMax.toFixed(1)}%`}</span>
-                          </span>
+                            <span>{`${t.planAvg} ${totalAllocationPercent.toFixed(1)}% · ${t.planPeak} ${peakAllocationPercent.toFixed(1)}%`}</span>
+                          </span>}
                         </div>
-                        <div className="project-space-mini-load" aria-label={t.planLoadStat}>
+                        {hasAssignments ? <div className="project-space-mini-load" aria-label={t.planLoadStat}>
                           {monthlyLoadStats.map((entry) => {
-                            const barHeight = Math.max(8, Math.min(100, (entry.avgAllocationPercent / miniChartScaleMax) * 100));
+                            const barHeight = Math.min(100, (entry.avgAllocationPercent / miniChartScaleMax) * 100);
                             return (
                               <span
                                 key={`plan-month-load-${entry.month}`}
@@ -817,7 +577,7 @@ export function App() {
                               />
                             );
                           })}
-                        </div>
+                        </div> : <small>{t.noAssignments}</small>}
                       </>
                     );
                   }}

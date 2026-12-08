@@ -22,8 +22,7 @@ type IconName =
   | 'trash'
   | 'door'
   | 'grid'
-  | 'settings'
-  | 'wand';
+  | 'settings';
 
 type IconProps = {
   name: IconName;
@@ -197,13 +196,6 @@ export function Icon({ name, size = 16, className }: IconProps) {
         </>
       ) : null}
 
-      {name === 'wand' ? (
-        <>
-          <path {...common} d="M5 19 19 5" />
-          <path {...common} d="m14 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2Z" />
-          <path {...common} d="m18 11 .6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6.6-1.2Z" />
-        </>
-      ) : null}
     </svg>
   );
 }

@@ -2,7 +2,7 @@ import { WorkspaceAccessService } from './workspace-access.service';
 import { Injectable } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { createAssignmentLoadPercentResolver, startOfUtcDay } from '../common/load-profile.utils';
+import { buildPlanPreview, selectPreviewYear } from './plan-preview';
 import { PrismaService } from '../common/prisma.service';
 
 type UserAuthContext = {
@@ -36,18 +36,6 @@ type CompanyMembershipItem = {
   companyId: string;
   companyName: string;
   ownerUserId: string;
-};
-
-type WorkspaceProjectStatsItem = {
-  workspaceId: string;
-  projectsCount: number;
-  totalAllocationPercent: number;
-  peakAllocationPercent: number;
-  monthlyLoadStats: Array<{
-    month: number;
-    avgAllocationPercent: number;
-    peakAllocationPercent: number;
-  }>;
 };
 
 type AdminUserOverviewItem = {
@@ -435,172 +423,37 @@ export class UsersService {
     return Array.from(unique.values());
   }
 
-  async listWorkspaceProjectStats(workspaceIds: string[]): Promise<WorkspaceProjectStatsItem[]> {
-    if (workspaceIds.length === 0) return [];
-
+  async listWorkspaceProjectStats(workspaceIds: string[]) {
+    const ids = [...new Set(workspaceIds)];
+    if (!ids.length) return [];
+    const scope = { workspaceId: { in: ids } };
+    const [projects, employeeCounts] = await Promise.all([
+      this.prisma.project.findMany({
+        where: scope,
+        select: {
+          workspaceId: true, startDate: true, endDate: true,
+          assignments: { select: {
+            employeeId: true, allocationPercent: true, loadProfile: true, assignmentStartDate: true, assignmentEndDate: true,
+          } },
+        },
+      }),
+      this.prisma.employee.groupBy({ by: ['workspaceId'], where: scope, _count: { _all: true } }),
+    ]);
+    const projectsByWorkspace = new Map<string, typeof projects>(ids.map(id => [id, []]));
+    for (const project of projects) projectsByWorkspace.get(project.workspaceId)!.push(project);
     const currentYear = new Date().getUTCFullYear();
-    const yearStart = new Date(Date.UTC(currentYear, 0, 1));
-    const yearEnd = new Date(Date.UTC(currentYear, 11, 31));
-    const totalDaysInYear = Math.floor((yearEnd.getTime() - yearStart.getTime()) / 86_400_000) + 1;
-
+    const plans = Array.from(projectsByWorkspace, ([workspaceId, items]) => ({
+      workspaceId, items, year: selectPreviewYear(items, currentYear),
+    }));
+    const years = [...new Set(plans.map(plan => plan.year))];
     const calendarDays = await this.prisma.calendarDay.findMany({
-      where: {
-        date: {
-          gte: yearStart,
-          lte: yearEnd,
-        },
-      },
-      select: {
-        date: true,
-        isWorkingDay: true,
-      },
+      where: { OR: years.map(year => ({ date: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) } })) },
+      select: { date: true, isWorkingDay: true },
     });
-    const calendarWorkingDayByDateIso = new Map(
-      calendarDays.map((item) => [item.date.toISOString().slice(0, 10), item.isWorkingDay]),
-    );
-
-    const isLoadBearingDay = (date: Date) => {
-      const isoDate = date.toISOString().slice(0, 10);
-      const byCalendar = calendarWorkingDayByDateIso.get(isoDate);
-      if (typeof byCalendar === 'boolean') return byCalendar;
-      const weekDay = date.getUTCDay();
-      return weekDay !== 0 && weekDay !== 6;
-    };
-
-    const loadBearingDayByIndex = Array.from({ length: totalDaysInYear }, (_, dayIndex) => {
-      const currentDate = new Date(yearStart);
-      currentDate.setUTCDate(currentDate.getUTCDate() + dayIndex);
-      return isLoadBearingDay(currentDate);
-    });
-
-    const uniqueWorkspaceIds = Array.from(new Set(workspaceIds));
-    const projects = await this.prisma.project.findMany({
-      where: {
-        workspaceId: {
-          in: uniqueWorkspaceIds,
-        },
-      },
-      select: {
-        workspaceId: true,
-        assignments: {
-          select: {
-            employeeId: true,
-            allocationPercent: true,
-            loadProfile: true,
-            assignmentStartDate: true,
-            assignmentEndDate: true,
-          },
-        },
-      },
-    });
-
-    const employeeCounts = await this.prisma.employee.groupBy({
-      by: ['workspaceId'],
-      where: {
-        workspaceId: {
-          in: uniqueWorkspaceIds,
-        },
-      },
-      _count: {
-        _all: true,
-      },
-    });
-    const employeeCountByWorkspaceId = new Map(employeeCounts.map((item) => [item.workspaceId, item._count._all]));
-
-    const statsByWorkspaceId = new Map<string, WorkspaceProjectStatsItem>();
-    const rawDailyLoadByWorkspaceId = new Map<string, number[]>();
-    const assignedEmployeeIdsByWorkspaceId = new Map<string, Set<string>>();
-    for (const workspaceId of uniqueWorkspaceIds) {
-      statsByWorkspaceId.set(workspaceId, {
-        workspaceId,
-        projectsCount: 0,
-        totalAllocationPercent: 0,
-        peakAllocationPercent: 0,
-        monthlyLoadStats: Array.from({ length: 12 }, (_, index) => ({
-          month: index + 1,
-          avgAllocationPercent: 0,
-          peakAllocationPercent: 0,
-        })),
-      });
-      rawDailyLoadByWorkspaceId.set(workspaceId, Array.from({ length: totalDaysInYear }, () => 0));
-      assignedEmployeeIdsByWorkspaceId.set(workspaceId, new Set<string>());
-    }
-
-    for (const project of projects) {
-      const bucket = statsByWorkspaceId.get(project.workspaceId);
-      const rawDailyLoad = rawDailyLoadByWorkspaceId.get(project.workspaceId);
-      if (!bucket) continue;
-      if (!rawDailyLoad) continue;
-
-      bucket.projectsCount += 1;
-
-      for (const assignment of project.assignments) {
-        const assignedEmployeeIds = assignedEmployeeIdsByWorkspaceId.get(project.workspaceId);
-        assignedEmployeeIds?.add(assignment.employeeId);
-
-        const assignmentStart = startOfUtcDay(assignment.assignmentStartDate);
-        const assignmentEnd = startOfUtcDay(assignment.assignmentEndDate);
-        const effectiveStart = assignmentStart > yearStart ? assignmentStart : yearStart;
-        const effectiveEnd = assignmentEnd < yearEnd ? assignmentEnd : yearEnd;
-        if (effectiveEnd < effectiveStart) continue;
-
-        const resolveLoadPercent = createAssignmentLoadPercentResolver(assignment);
-        const startIndex = Math.max(0, Math.floor((effectiveStart.getTime() - yearStart.getTime()) / 86_400_000));
-        const endIndex = Math.min(totalDaysInYear - 1, Math.floor((effectiveEnd.getTime() - yearStart.getTime()) / 86_400_000));
-
-        for (let dayIndex = startIndex; dayIndex <= endIndex; dayIndex += 1) {
-          if (!loadBearingDayByIndex[dayIndex]) continue;
-
-          const currentDate = new Date(yearStart);
-          currentDate.setUTCDate(currentDate.getUTCDate() + dayIndex);
-          const loadPercent = resolveLoadPercent(currentDate);
-          if (!Number.isFinite(loadPercent) || loadPercent <= 0) continue;
-          rawDailyLoad[dayIndex] += loadPercent;
-        }
-      }
-    }
-
-    return Array.from(statsByWorkspaceId.values()).map((item) => ({
-      ...item,
-      ...(() => {
-        const rawDailyLoad = rawDailyLoadByWorkspaceId.get(item.workspaceId) ?? [];
-        const workspaceEmployeeCount = employeeCountByWorkspaceId.get(item.workspaceId) ?? 0;
-        const assignedEmployeeCount = assignedEmployeeIdsByWorkspaceId.get(item.workspaceId)?.size ?? 0;
-        const employeeCapacity = Math.max(1, workspaceEmployeeCount, assignedEmployeeCount);
-        const dailyUtilization = rawDailyLoad.map((value) => value / employeeCapacity);
-        const yearlyValues = dailyUtilization.filter((_, dayIndex) => loadBearingDayByIndex[dayIndex]);
-        const yearlyAvg = yearlyValues.length > 0 ? yearlyValues.reduce((sum, value) => sum + value, 0) / yearlyValues.length : 0;
-        const yearlyPeak = yearlyValues.length > 0 ? Math.max(...yearlyValues) : 0;
-
-        const monthlyLoadStats = Array.from({ length: 12 }, (_, monthIndex) => {
-          const monthStart = new Date(Date.UTC(currentYear, monthIndex, 1));
-          const nextMonthStart = new Date(Date.UTC(currentYear, monthIndex + 1, 1));
-          const startIndex = Math.max(0, Math.floor((monthStart.getTime() - yearStart.getTime()) / 86_400_000));
-          const endIndex = Math.max(
-            startIndex,
-            Math.min(totalDaysInYear, Math.floor((nextMonthStart.getTime() - yearStart.getTime()) / 86_400_000)),
-          );
-          const monthValues: number[] = [];
-          for (let dayIndex = startIndex; dayIndex < endIndex; dayIndex += 1) {
-            if (!loadBearingDayByIndex[dayIndex]) continue;
-            monthValues.push(dailyUtilization[dayIndex] ?? 0);
-          }
-          const monthAvg = monthValues.length > 0 ? monthValues.reduce((sum, value) => sum + value, 0) / monthValues.length : 0;
-          const monthPeak = monthValues.length > 0 ? Math.max(...monthValues) : 0;
-
-          return {
-            month: monthIndex + 1,
-            avgAllocationPercent: Number(monthAvg.toFixed(1)),
-            peakAllocationPercent: Number(monthPeak.toFixed(1)),
-          };
-        });
-
-        return {
-          totalAllocationPercent: Number(yearlyAvg.toFixed(1)),
-          peakAllocationPercent: Number(yearlyPeak.toFixed(1)),
-          monthlyLoadStats,
-        };
-      })(),
+    const calendar = new Map(calendarDays.map(day => [day.date.getTime(), day.isWorkingDay]));
+    const counts = new Map(employeeCounts.map(row => [row.workspaceId, row._count._all]));
+    return plans.map(({ workspaceId, items, year }) => ({
+      workspaceId, ...buildPlanPreview(items, year, counts.get(workspaceId) ?? 0, calendar),
     }));
   }
 

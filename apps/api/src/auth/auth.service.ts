@@ -36,6 +36,8 @@ type ProjectAccessItem = {
   name: string;
   role: string;
   isOwner: boolean;
+  previewYear: number;
+  hasAssignments: boolean;
   projectsCount: number;
   totalAllocationPercent: number;
   peakAllocationPercent: number;
@@ -267,23 +269,15 @@ export class AuthService {
   async getMyProjects(userId: string, activeProjectId: string): Promise<ProjectsResponse> {
     const items = await this.usersService.listProjectMembershipsInActiveCompany(userId, activeProjectId);
     const stats = await this.usersService.listWorkspaceProjectStats(items.map((item) => item.workspaceId));
-    const statsByWorkspaceId = new Map(
-      stats.map((item) => [
-        item.workspaceId,
-        {
-          projectsCount: item.projectsCount,
-          totalAllocationPercent: item.totalAllocationPercent,
-          peakAllocationPercent: item.peakAllocationPercent,
-          monthlyLoadStats: item.monthlyLoadStats,
-        },
-      ]),
-    );
+    const statsByWorkspaceId = new Map(stats.map(item => [item.workspaceId, item]));
 
     const projectItems = items.map((item) => ({
       id: item.workspaceId,
       name: item.workspaceName,
       role: item.role,
       isOwner: item.ownerUserId === userId,
+      previewYear: statsByWorkspaceId.get(item.workspaceId)?.previewYear ?? new Date().getUTCFullYear(),
+      hasAssignments: statsByWorkspaceId.get(item.workspaceId)?.hasAssignments ?? false,
       projectsCount: statsByWorkspaceId.get(item.workspaceId)?.projectsCount ?? 0,
       totalAllocationPercent: statsByWorkspaceId.get(item.workspaceId)?.totalAllocationPercent ?? 0,
       peakAllocationPercent: statsByWorkspaceId.get(item.workspaceId)?.peakAllocationPercent ?? 0,

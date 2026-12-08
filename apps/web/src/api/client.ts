@@ -66,6 +66,8 @@ export type ProjectSpaceItem = {
   name: string;
   role: string;
   isOwner: boolean;
+  previewYear: number;
+  hasAssignments: boolean;
   projectsCount: number;
   totalAllocationPercent: number;
   peakAllocationPercent: number;
@@ -108,63 +110,6 @@ export type CompanyXlsxImportIssue = {
 
 export type CompanyXlsxImportSheetsResponse = {
   sheets: string[];
-};
-
-export type AiImportAssistantResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  answer: string;
-};
-
-export type AiImportNormalizeResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: Array<{
-      projectName: string;
-      employeeName: string;
-      monthlyPercent: Record<string, number>;
-    }>;
-  };
-  fileName: string;
-  mimeType: string;
-  fileBase64: string;
-  preview: CompanyXlsxImportPreviewResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
-};
-
-export type AiImportNormalizeApplyResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: Array<{
-      projectName: string;
-      employeeName: string;
-      monthlyPercent: Record<string, number>;
-    }>;
-  };
-  preview: CompanyXlsxImportPreviewResponse;
-  apply: CompanyXlsxImportApplyResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
 };
 
 export type CompanyXlsxImportPreviewResponse = {
@@ -700,40 +645,6 @@ export const api = {
     const formData = new FormData();
     formData.append('file', file);
     return requestFormData<CompanyXlsxImportSheetsResponse>('/imports/xlsx/company/sheets', formData, token);
-  },
-  askImportAssistant: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportAssistantResponse>('/imports/xlsx/company/ai/ask', formData, token);
-  },
-  normalizeImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportNormalizeResponse>('/imports/xlsx/company/ai/normalize', formData, token);
-  },
-  normalizeAndApplyImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string; targetWorkspaceId?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.targetWorkspaceId) formData.append('targetWorkspaceId', options.targetWorkspaceId);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportNormalizeApplyResponse>('/imports/xlsx/company/ai/normalize-apply', formData, token);
   },
   previewCompanyXlsxImport: (file: File, token: string, sheetName?: string) => {
     const formData = new FormData();
