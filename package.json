@@ -16,7 +16,7 @@
     "lint": "npm run lint -ws",
     "typecheck": "npm run typecheck -ws --if-present",
     "test": "npm run test -ws",
-    "audit:api": "npm audit -w @projo/api --omit=dev --audit-level=high",
+    "audit:api": "npm audit -w @projo/api --include=dev --audit-level=low",
     "audit": "npm run audit:api",
     "seed:salaries": "node ./scripts/seed-employee-salaries.mjs",
     "test:e2e:api": "node --test ./scripts/e2e-api-smoke.test.mjs",
@@ -34,5 +34,9 @@
   },
   "devDependencies": {
     "@typescript-eslint/parser": "^8.74.0"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.6"
   }
 }

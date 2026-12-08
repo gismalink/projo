@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import ExcelJS from 'devextreme-exceljs-fork';
 import { BadRequestException } from '@nestjs/common';
 import type { ResourcePlan, ResourceSalary } from '@projo/shared';
 import { checkPercent, iso, round } from './monthly';

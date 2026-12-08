@@ -47,7 +47,7 @@ jobs:
       - name: Apply DB migrations
         env:
           DATABASE_URL: postgresql://projo:projo@localhost:5432/projo?schema=public
-        run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+        run: npm run prisma:deploy -w @projo/api
 
       - name: Build API
         run: npm run build -w @projo/api

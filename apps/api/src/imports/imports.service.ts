@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
-import ExcelJS from 'exceljs';
+import ExcelJS from 'devextreme-exceljs-fork';
 import { ErrorCode } from '../common/error-codes';
 import { getAverageAssignmentLoadPercent, startOfUtcDay } from '../common/load-profile.utils';
 import { PrismaService } from '../common/prisma.service';

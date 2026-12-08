@@ -7,7 +7,6 @@ set -e
 cd /app
 
 # Prisma CLI is used for migrate deploy.
-# shellcheck disable=SC2091
-npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+npm run prisma:deploy -w @projo/api
 
 exec node apps/api/dist/main.js

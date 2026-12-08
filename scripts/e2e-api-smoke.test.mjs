@@ -1686,7 +1686,7 @@ smokeTest('Review: salary history, mixed currencies, separate plans and atomic d
 smokeTest('Review: concurrent XLSX retries and rollback of a conflicting merge', 'extended', async t => {
   const owner = await newReviewUser(t);
   if (!owner) return;
-  const { default: ExcelJS } = await import('exceljs');
+  const { default: ExcelJS } = await import('devextreme-exceljs-fork');
   async function book(rows) {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('План');
