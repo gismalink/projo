@@ -3,8 +3,8 @@
 }
 .resource-panel header,
 .resource-tools,
-.resource-navigation,
-.resource-person form {
+.resource-filters,
+.resource-navigation {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -24,10 +24,18 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.resource-tools [role='group'] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
+.resource-filters {
+  align-items: flex-end;
+}
+.resource-filters select {
+  min-width: 10rem;
+  max-width: 100%;
+}
+.resource-panel .resource-checkbox {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
 }
 .resource-scroll {
   overflow: auto;

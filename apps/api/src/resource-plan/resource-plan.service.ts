@@ -94,7 +94,7 @@ export class ResourcePlanService {
     const [people, projects, rates, last] = await Promise.all([
       tx.employee.findMany({
         where: scope(ws),
-        include: { department: true },
+        include: { department: true, role: { select: { name: true } } },
         orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       }),
       tx.project.findMany({
@@ -156,6 +156,8 @@ export class ResourcePlanService {
       return {
         id: e.id,
         name: e.fullName,
+        roleId: e.roleId,
+        role: e.role.name,
         departmentId: e.departmentId,
         department: e.department?.name ?? '',
         grade: e.grade ?? '',

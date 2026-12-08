@@ -94,6 +94,9 @@ test('annual resource plan through HTTP and XLSX', async () => {
   const ivan = plan.employees.find((e) => e.name === 'Иван'),
     anna = plan.employees.find((e) => e.name === 'Анна'),
     olga = plan.employees.find((e) => e.name === 'Ольга');
+  assert.ok(ivan.departmentId && ivan.roleId);
+  assert.equal(ivan.department, 'ИТ');
+  assert.equal(ivan.role, 'Imported');
   assert.equal(ivan.totals[0], 120);
   assert.equal(anna.totals[0], 80);
   assert.equal(olga.totals[0], 0);

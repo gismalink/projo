@@ -1,4 +1,5 @@
 import { Icon } from '../Icon';
+import { YearSwitcher } from '../YearSwitcher';
 
 type TimelineToolbarProps = {
   t: Record<string, string>;
@@ -50,7 +51,7 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
           </button>
         </div>
       </div>
-      <div className="year-switcher">
+      <YearSwitcher year={selectedYear} onChange={onYearChange} t={t}>
         {canSeedDemoWorkspace ? (
           <button
             type="button"
@@ -73,26 +74,7 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
         >
           <Icon name="plus" />
         </button>
-        <button
-          type="button"
-          className="timeline-toolbar-icon-btn"
-          onClick={() => onYearChange(selectedYear - 1)}
-          aria-label={t.prev}
-          data-tooltip={t.prev}
-        >
-          <Icon name="chevron-left" />
-        </button>
-        <strong>{selectedYear}</strong>
-        <button
-          type="button"
-          className="timeline-toolbar-icon-btn"
-          onClick={() => onYearChange(selectedYear + 1)}
-          aria-label={t.next}
-          data-tooltip={t.next}
-        >
-          <Icon name="chevron-right" />
-        </button>
-      </div>
+      </YearSwitcher>
     </div>
   );
 }

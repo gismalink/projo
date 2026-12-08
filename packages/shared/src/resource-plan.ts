@@ -2,6 +2,8 @@ export type ResourceSalary = { from: string; to: string | null; amount: number; 
 export type ResourcePerson = {
   id: string;
   name: string;
+  roleId: string;
+  role: string;
   department: string;
   departmentId: string | null;
   grade: string;
