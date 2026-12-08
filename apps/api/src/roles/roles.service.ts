@@ -178,7 +178,7 @@ export class RolesService {
         by: ['roleId'],
         where: {
           roleId: { in: roleIds },
-          workspace: companyId ? { companyId } : { companyId: null },
+          workspaceId,
         },
         _count: { _all: true },
       }),

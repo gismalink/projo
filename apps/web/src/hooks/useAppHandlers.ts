@@ -1,4 +1,5 @@
-import { api, ProjectDetail } from '../api/client';
+import { useRef } from 'react';
+import { api, ApiError, ProjectDetail, canReadRates, sessionIsCurrent } from '../api/client';
 import { MONTHLY_HOURS, TOAST_AUTO_DISMISS_MS, TOAST_ID_RANDOM_RANGE } from '../constants/app.constants';
 import { Toast } from '../pages/app-types';
 import { roleColorOrDefault } from './app-helpers';
@@ -16,6 +17,8 @@ type Params = {
 };
 
 export function useAppHandlers({ state, t, errorText }: Params) {
+  const timelineRequest = useRef(0);
+  const switchSequence = useRef(0);
   function pushToast(message: string) {
     const toast: Toast = { id: Date.now() + Math.floor(Math.random() * TOAST_ID_RANDOM_RANGE), message };
     state.setToasts((prev) => [...prev, toast]);
@@ -66,13 +69,21 @@ export function useAppHandlers({ state, t, errorText }: Params) {
   }
 
   async function refreshTimelineYearData(authToken: string, year: number, timelineDataArg?: typeof state.timeline) {
-    const timelineData = timelineDataArg ?? (await api.getTimelineYear(year, authToken));
+    const sequence = ++timelineRequest.current;
+    const [timelineData, details] = timelineDataArg ? [timelineDataArg, null] : await Promise.all([
+      api.getTimelineYear(year, authToken), api.getYearDetails(year, authToken),
+    ]);
+    if (!sessionIsCurrent(authToken) || sequence !== timelineRequest.current) return;
+    if (details) state.setProjectDetails(prev => ({
+      ...prev, ...Object.fromEntries(details.map(detail => [detail.id, detail])),
+    }));
     state.setTimeline(timelineData);
 
     const [calendarYearResult, calendarHealthResult] = await Promise.allSettled([
       api.getCalendarYear(year, authToken),
       api.getCalendarHealth(authToken),
     ]);
+    if (!sessionIsCurrent(authToken) || sequence !== timelineRequest.current) return;
     if (calendarYearResult.status === 'fulfilled') {
       state.setCalendarDays(calendarYearResult.value.days);
     } else {
@@ -104,9 +115,13 @@ export function useAppHandlers({ state, t, errorText }: Params) {
         api.getAssignments(authToken),
         api.getProjects(authToken),
         api.getTimelineYear(year, authToken),
-        api.getCostRates(authToken),
+        canReadRates(authToken) ? api.getCostRates(authToken).catch(error => {
+          if (error instanceof ApiError && error.status === 403) return [];
+          throw error;
+        }) : [],
       ]);
 
+    if (!sessionIsCurrent(authToken)) return;
     const nextRoles = rolesData as typeof state.roles;
     const nextSkills = skillsData as typeof state.skills;
     const nextDepartments = departmentsData as typeof state.departments;
@@ -126,9 +141,10 @@ export function useAppHandlers({ state, t, errorText }: Params) {
     state.setProjects(nextProjects);
     await refreshTimelineYearData(authToken, year, timelineData);
 
+    if (!sessionIsCurrent(authToken)) return;
     const now = new Date();
     const employeeSalaryById: Record<string, number> = {};
-    const employeeActiveRateIdByEmployeeId: Record<string, string> = {};
+    const currencies: Record<string, string> = {};
     const activePersonalRates = costRatesData
       .filter((rate) => Boolean(rate.employeeId))
       .filter((rate) => {
@@ -143,13 +159,13 @@ export function useAppHandlers({ state, t, errorText }: Params) {
       if (!employeeId) continue;
       if (employeeSalaryById[employeeId] !== undefined) continue;
       const hourly = Number(rate.amountPerHour);
-      if (!Number.isFinite(hourly) || hourly <= 0) continue;
-      employeeSalaryById[employeeId] = Math.round(hourly * MONTHLY_HOURS);
-      employeeActiveRateIdByEmployeeId[employeeId] = rate.id;
+      if (rate.amountPerMonth == null && (!Number.isFinite(hourly) || hourly <= 0)) continue;
+      currencies[employeeId] = rate.currency;
+      employeeSalaryById[employeeId] = rate.amountPerMonth == null ? Math.round(hourly * MONTHLY_HOURS) : Number(rate.amountPerMonth);
     }
 
+    state.setSalaryCurrency(currencies);
     state.setEmployeeSalaryById(employeeSalaryById);
-    state.setEmployeeActiveRateIdByEmployeeId(employeeActiveRateIdByEmployeeId);
 
     state.setRoleColorDrafts((prev) => {
       const next = { ...prev };
@@ -178,7 +194,7 @@ export function useAppHandlers({ state, t, errorText }: Params) {
     const expandedAndPreferredIds = shouldLoadPreferred && preferredProjectId
       ? Array.from(new Set([...expandedIds, preferredProjectId]))
       : expandedIds;
-    const kpiIdsToLoad = timelineProjectIds.filter((id) => !state.projectDetails[id]);
+    const kpiIdsToLoad = timelineProjectIds;
     const idsToLoad = Array.from(new Set([...expandedAndPreferredIds, ...kpiIdsToLoad]));
 
     if (idsToLoad.length === 0) {
@@ -189,7 +205,11 @@ export function useAppHandlers({ state, t, errorText }: Params) {
       return;
     }
 
-    const details = await Promise.all(idsToLoad.map((id) => api.getProject(id, authToken)));
+    const yearDetails = kpiIdsToLoad.length ? await api.getYearDetails(year, authToken) : [];
+    const loadedIds = new Set(yearDetails.map(item => item.id));
+    const remaining = idsToLoad.filter(id => !loadedIds.has(id));
+    const details = [...yearDetails, ...await Promise.all(remaining.map(id => api.getProject(id, authToken)))];
+    if (!sessionIsCurrent(authToken)) return;
     const detailsMap: Record<string, ProjectDetail> = {};
     for (const detail of details) detailsMap[detail.id] = detail;
 
@@ -226,11 +246,23 @@ export function useAppHandlers({ state, t, errorText }: Params) {
     }
   }
 
+  async function refreshEditedProject(token: string, projectId: string) {
+    const [detail, timeline] = await Promise.all([
+      api.getProject(projectId, token), api.getTimelineYear(state.selectedYear, token),
+    ]);
+    if (!sessionIsCurrent(token)) return;
+    state.setTimeline(timeline);
+    state.setProjectDetails(previous => ({ ...previous, [projectId]: detail }));
+    state.setSelectedProjectDetail(previous => previous?.id === projectId ? detail : previous);
+  }
+
   const deps = {
+    switchSequence,
     state,
     t,
     errorText,
     pushToast,
+    refreshEditedProject,
     refreshData,
     refreshTimelineYearData: (authToken: string, year: number) => refreshTimelineYearData(authToken, year),
     loadProjectDetail,
@@ -238,6 +270,7 @@ export function useAppHandlers({ state, t, errorText }: Params) {
   };
 
   return {
+    refreshData,
     pushToast,
     ...createAuthHandlers(deps),
     ...createPersonnelHandlers(deps),

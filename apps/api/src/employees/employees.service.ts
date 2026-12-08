@@ -335,10 +335,10 @@ export class EmployeesService {
           data: {
             fullName: row.fullName,
             roleId,
-            departmentId: departmentId ?? null,
+            departmentId,
             grade: row.grade,
-            status: row.status ?? 'active',
-            defaultCapacityHoursPerDay: row.defaultCapacityHoursPerDay ?? STANDARD_DAY_HOURS,
+            status: row.status,
+            defaultCapacityHoursPerDay: row.defaultCapacityHoursPerDay,
           },
         });
         updated += 1;

@@ -7,6 +7,9 @@ import { EmployeeProfileFields } from './EmployeeProfileFields';
 import { VacationTypeSelect } from './VacationTypeSelect';
 
 type EmployeeModalProps = {
+  salaryCurrency: string;
+  salaryStartDate: string;
+  setSalaryStartDate: (date: string) => void;
   t: Record<string, string>;
   locale: string;
   roles: Role[];
@@ -23,6 +26,7 @@ type EmployeeModalProps = {
   gradeOptions: string[];
   onClose: () => void;
   vacations: VacationItem[];
+  onSaveSalary: (amount: number) => Promise<void>;
   onProfileAutoSave: (payload: {
     fullName: string;
     email?: string | null;
@@ -30,7 +34,6 @@ type EmployeeModalProps = {
     departmentId?: string;
     grade?: string;
     status?: string;
-    salaryMonthly?: number;
   }) => Promise<void>;
   onCreateVacation: (payload: { startDate: string; endDate: string; type: string }) => Promise<void>;
   onUpdateVacation: (vacationId: string, payload: { startDate: string; endDate: string; type: string }) => Promise<void>;
@@ -81,7 +84,6 @@ export function EmployeeModal(props: EmployeeModalProps) {
     departmentId?: string;
     grade?: string;
     status: string;
-    salaryMonthly?: number;
   }) =>
     [
       payload.fullName.trim(),
@@ -90,7 +92,6 @@ export function EmployeeModal(props: EmployeeModalProps) {
       payload.departmentId ?? '',
       payload.grade ?? '',
       payload.status,
-      payload.salaryMonthly !== undefined ? String(Math.round(payload.salaryMonthly)) : '',
     ].join('|');
 
   const shiftDate = (dateValue: string, days: number) => {
@@ -254,7 +255,6 @@ export function EmployeeModal(props: EmployeeModalProps) {
     setGrade(employeeGrade);
     setStatus(employeeStatus);
     setSalary(employeeSalary);
-    const initialSalary = employeeSalary.trim() ? Number(employeeSalary) : undefined;
     const initialPayloadKey = toProfileKey({
       fullName: employeeFullName,
       email: employeeEmail,
@@ -262,7 +262,6 @@ export function EmployeeModal(props: EmployeeModalProps) {
       departmentId: employeeDepartmentId || undefined,
       grade: employeeGrade || undefined,
       status: employeeStatus,
-      salaryMonthly: Number.isFinite(initialSalary) ? initialSalary : undefined,
     });
     initialProfileKeyRef.current = initialPayloadKey;
     lastAutosavedProfileKeyRef.current = initialPayloadKey;
@@ -274,18 +273,12 @@ export function EmployeeModal(props: EmployeeModalProps) {
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedFullName = fullName.trim();
     const normalizedStatus = status.trim();
-    const normalizedSalary = salary.trim();
-    const salaryMonthly = normalizedSalary ? Number(normalizedSalary) : undefined;
 
     const hasRequiredFields = Boolean(normalizedFullName) && Boolean(roleId) && Boolean(normalizedStatus);
     if (!hasRequiredFields) return;
 
     const isValidEmail = !normalizedEmail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
     if (!isValidEmail) return;
-
-    if (normalizedSalary && (!Number.isFinite(salaryMonthly) || (salaryMonthly as number) < 0)) {
-      return;
-    }
 
     const payload = {
       fullName: normalizedFullName,
@@ -294,7 +287,6 @@ export function EmployeeModal(props: EmployeeModalProps) {
       departmentId: departmentId || undefined,
       grade: grade || undefined,
       status,
-      salaryMonthly: salaryMonthly !== undefined && Number.isFinite(salaryMonthly) ? salaryMonthly : undefined,
     };
     const payloadKey = toProfileKey(payload);
     if (payloadKey === initialProfileKeyRef.current || payloadKey === lastAutosavedProfileKeyRef.current) {
@@ -306,7 +298,7 @@ export function EmployeeModal(props: EmployeeModalProps) {
       void onProfileAutoSave(payload);
     }, PROFILE_AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [isOpen, fullName, email, roleId, departmentId, grade, status, salary, onProfileAutoSave]);
+  }, [isOpen, fullName, email, roleId, departmentId, grade, status, onProfileAutoSave]);
 
   if (!isOpen) return null;
 
@@ -327,6 +319,9 @@ export function EmployeeModal(props: EmployeeModalProps) {
         </div>
         <div className="timeline-form">
           <EmployeeProfileFields
+            salaryCurrency={props.salaryCurrency}
+            salaryStartDate={props.salaryStartDate}
+            setSalaryStartDate={props.setSalaryStartDate}
             t={t}
             roles={roles}
             departments={departments}
@@ -347,6 +342,9 @@ export function EmployeeModal(props: EmployeeModalProps) {
             setStatus={setStatus}
             setSalary={setSalary}
           />
+
+          <button type="button" disabled={!props.salaryStartDate || !(Number(salary) > 0)}
+            onClick={() => void props.onSaveSalary(Number(salary))}>{t.saveSalary}</button>
 
           <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
             <strong>{t.vacations || 'Отпуска'}</strong>

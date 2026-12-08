@@ -1,9 +1,9 @@
 import { FormEvent } from 'react';
-import { api } from '../../api/client';
+import { api, uploadResourcePlan, setApiSession, sessionIsCurrent } from '../../api/client';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast, runWithErrorToastVoid } from './handler-utils';
 
-export function createAuthHandlers({ state, t, errorText, pushToast, refreshData }: HandlerDeps) {
+export function createAuthHandlers({ state, t, errorText, pushToast, refreshData, switchSequence }: HandlerDeps) {
   const AUTH_MODE = (import.meta.env.VITE_AUTH_MODE ?? 'local').toLowerCase();
   const AUTH_BASE_URL_OVERRIDE = import.meta.env.VITE_AUTH_BASE_URL ?? '';
 
@@ -55,6 +55,25 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     },
     options?: { includeIdentity?: boolean },
   ) {
+    setApiSession(payload);
+    state.setRoles([]);
+    state.setSkills([]);
+    state.setDepartments([]);
+    state.setTeamTemplates([]);
+    state.setSelectedProjectId('');
+    state.setExpandedProjectIds([]);
+    state.setIsEmployeeModalOpen(false);
+    state.setIsEmployeeCreateModalOpen(false);
+    state.setEmployeeSalary('');
+    state.setProjects([]);
+    state.setAssignments([]);
+    state.setEmployees([]);
+    state.setVacations([]);
+    state.setTimeline([]);
+    state.setProjectDetails({});
+    state.setSelectedProjectDetail(null);
+    state.setEmployeeSalaryById({});
+    state.setSalaryCurrency({});
     state.setToken(payload.accessToken);
     state.setCurrentUserRole(payload.user.workspaceRole ?? payload.user.role);
     state.setCurrentWorkspaceId(payload.user.workspaceId ?? '');
@@ -64,6 +83,10 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       state.setCurrentUserEmail(payload.user.email);
       state.setCurrentUserFullName(payload.user.fullName);
     }
+  }
+
+  async function loadSession(token: string) {
+    await Promise.all([refreshData(token, state.selectedYear), loadMyCompanies(token), loadMyProjects(token)]);
   }
 
   async function loadMyProjects(tokenOverride?: string) {
@@ -77,7 +100,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       pushToast,
     });
 
-    if (projects) {
+    if (projects && sessionIsCurrent(authToken)) {
       state.setMyProjectSpaces(projects.myProjects);
       state.setSharedProjectSpaces(projects.sharedProjects);
       state.setActiveProjectSpaceId(projects.activeProjectId);
@@ -95,7 +118,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       pushToast,
     });
 
-    if (companiesResult) {
+    if (companiesResult && sessionIsCurrent(authToken)) {
       state.setCompanies(companiesResult.companies);
       state.setActiveCompanyId(companiesResult.activeCompanyId);
     }
@@ -126,9 +149,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiLoginFailed,
       errorText,
@@ -177,9 +198,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiRegisterFailed,
       errorText,
@@ -196,13 +215,12 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       return;
     }
 
-    await runWithErrorToast({
+    return runWithErrorToast({
       operation: async () => {
         const result = await api.createProjectSpace(trimmedName, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
+        return result;
       },
       fallbackMessage: t.uiCreateProjectSpaceFailed,
       errorText,
@@ -223,9 +241,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.createCompany(trimmedName, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiCreateCompanyFailed,
       errorText,
@@ -240,11 +256,11 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
 
     await runWithErrorToast({
       operation: async () => {
+        const sequence = ++switchSequence.current;
         const result = await api.switchCompany(companyId, state.token as string);
+        if (sequence !== switchSequence.current) return;
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiSwitchCompanyFailed,
       errorText,
@@ -293,6 +309,23 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
           return;
         }
 
+        if (['Задействования','Контроль сумм трудозатрат','Сотрудники-оклады'].every(name=>sheets.includes(name))) {
+          const chosen=window.prompt('Для какого года импортировать ресурсный план?',String(state.selectedYear));
+          if(chosen===null)return;
+          const year=Number(chosen);
+          if(!Number.isInteger(year)||year<1900||year>2200){pushToast('Укажите год от 1900 до 2200');return;}
+          const destination=window.prompt(t.importDestination,'1')?.trim();
+          if(destination!=='1' && destination!=='2')return;
+          const token=state.token as string;
+          const preview=await uploadResourcePlan(file,year,token,undefined,destination==='1');
+          const {projects,employees,assignments}=preview.counts;
+          if(!window.confirm(`Импорт на ${year} год · ${destination==='1'?'новая компания':'текущий план'}\nПроектов ${projects}, сотрудников ${employees}, назначений ${assignments}. Применить?`))return;
+          const result=await uploadResourcePlan(file,year,token,preview.digest,destination==='1');
+          await handleSwitchProjectSpace(result.workspaceId!);
+          applied=true;
+          return;
+        }
+
         let selectedSheetName = sheets[0];
         if (sheets.length > 1) {
           const preferredCandidateIndex = sheets.findIndex((sheet) => {
@@ -334,11 +367,12 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         );
         if (!confirmed) return;
 
-        await api.applyCompanyXlsxImport(file, state.token as string, selectedSheetName);
+        const destination = window.prompt(t.importDestination, '1')?.trim();
+        if (destination !== '1' && destination !== '2') return;
+        const result = await api.applyCompanyXlsxImport(file, state.token as string, selectedSheetName,
+          destination === '2' ? state.currentWorkspaceId : undefined);
+        await handleSwitchProjectSpace(result.workspace.id);
         applied = true;
-        await refreshData(state.token as string, state.selectedYear);
-        await loadMyCompanies(state.token as string);
-        await loadMyProjects(state.token as string);
       },
       fallbackMessage: t.uiImportCompanyXlsxFailed,
       errorText,
@@ -360,9 +394,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.deleteCompany(companyId, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiDeleteCompanyFailed,
       errorText,
@@ -382,11 +414,11 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
 
     await runWithErrorToast({
       operation: async () => {
+        const sequence = ++switchSequence.current;
         const result = await api.switchProjectSpace(projectId, state.token as string);
+        if (sequence !== switchSequence.current) return;
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiSwitchProjectSpaceFailed,
       errorText,
@@ -428,9 +460,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.deleteProjectSpace(projectId, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiDeleteProjectSpaceFailed,
       errorText,
@@ -609,6 +639,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       }
     }
 
+    setApiSession(null);
     state.setToken(null);
     state.setCurrentUserRole(null);
     state.setCurrentUserId('');
@@ -670,27 +701,15 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       return;
     }
 
-    // projo-specific identity/workspace context comes from projo API, not from auth service.
-    state.setToken(tokenResult.token);
-
-    const me = await runWithErrorToast({
-      operation: () => api.getMe(tokenResult.token as string),
+    const session = await runWithErrorToast({
+      operation: () => api.bindSession(tokenResult.token as string),
       fallbackMessage: t.uiLoginFailed,
       errorText,
       pushToast,
     });
-
-    if (me) {
-      state.setCurrentUserId(me.id);
-      state.setCurrentUserEmail(me.email);
-      state.setCurrentUserFullName(me.fullName);
-      state.setCurrentUserRole(me.workspaceRole ?? me.role);
-      state.setCurrentWorkspaceId(me.workspaceId ?? '');
-    }
-
-    await refreshData(tokenResult.token, state.selectedYear);
-    await loadMyCompanies(tokenResult.token);
-    await loadMyProjects(tokenResult.token);
+    if (!session) return;
+    applyAuthSession(session, { includeIdentity: true });
+    await loadSession(session.accessToken);
   }
 
   function handleOauthLoginGoogle() {

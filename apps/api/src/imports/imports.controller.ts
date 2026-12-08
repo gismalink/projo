@@ -57,7 +57,7 @@ export class ImportsController {
   @UseInterceptors(FileInterceptor('file'))
   normalizeAndApplyAi(
     @Req() req: AuthenticatedRequest,
-    @Body() body?: { message?: string; sheetName?: string },
+    @Body() body?: { message?: string; sheetName?: string; targetWorkspaceId?: string },
     @UploadedFile() file?: { buffer?: Buffer },
   ) {
     this.ensureAiImportEnabled();
@@ -65,7 +65,7 @@ export class ImportsController {
     if (!message) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
     }
-    return this.importsService.normalizeAndApplyCompanyImportWithAi(req.user.userId, message, body?.sheetName, file?.buffer);
+    return this.importsService.normalizeAndApplyCompanyImportWithAi(req.user.userId, message, body?.sheetName, file?.buffer, body?.targetWorkspaceId);
   }
 
   @Post('sheets')
@@ -94,12 +94,12 @@ export class ImportsController {
   @UseInterceptors(FileInterceptor('file'))
   apply(
     @Req() req: AuthenticatedRequest,
-    @Body() body?: { sheetName?: string },
+    @Body() body?: { sheetName?: string; targetWorkspaceId?: string },
     @UploadedFile() file?: { buffer?: Buffer },
   ) {
     if (!file?.buffer || file.buffer.length === 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_FILE_REQUIRED);
     }
-    return this.importsService.applyCompanyXlsx(req.user.userId, file.buffer, body?.sheetName);
+    return this.importsService.applyCompanyXlsx(req.user.userId, file.buffer, body?.sheetName, body?.targetWorkspaceId);
   }
 }

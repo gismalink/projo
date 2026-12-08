@@ -112,8 +112,9 @@ export function useAppState() {
   const [employeeStatus, setEmployeeStatus] = useState<string>(DEFAULT_EMPLOYEE_FORM.status);
   const [employeeGrade, setEmployeeGrade] = useState<string>(DEFAULT_EMPLOYEE_FORM.grade);
   const [employeeSalary, setEmployeeSalary] = useState('');
+  const [salaryCurrency, setSalaryCurrency] = useState<Record<string, string>>({});
+  const [salaryStartDate, setSalaryStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [employeeSalaryById, setEmployeeSalaryById] = useState<Record<string, number>>({});
-  const [employeeActiveRateIdByEmployeeId, setEmployeeActiveRateIdByEmployeeId] = useState<Record<string, string>>({});
   const [employeeCsv, setEmployeeCsv] = useState<string>(DEFAULT_EMPLOYEE_IMPORT_CSV);
   const [editEmployeeId, setEditEmployeeId] = useState('');
   const [editEmployeeName, setEditEmployeeName] = useState('');
@@ -203,8 +204,8 @@ export function useAppState() {
     employeeStatus,
     employeeGrade,
     employeeSalary,
+    salaryCurrency, setSalaryCurrency, salaryStartDate, setSalaryStartDate,
     employeeSalaryById,
-    employeeActiveRateIdByEmployeeId,
     employeeCsv,
     editEmployeeId,
     editEmployeeName,
@@ -288,7 +289,6 @@ export function useAppState() {
     setEmployeeGrade,
     setEmployeeSalary,
     setEmployeeSalaryById,
-    setEmployeeActiveRateIdByEmployeeId,
     setEmployeeCsv,
     setEditEmployeeId,
     setEditEmployeeName,

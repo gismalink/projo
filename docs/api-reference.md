@@ -14,17 +14,42 @@
 ## Auth model
 - `POST /api/auth/login` — публичный endpoint (без JWT).
 - В `test/prod` local auth может быть отключен через `LOCAL_AUTH_ENABLED=false` (в этом случае `login/register` вернут 410 `ERR_AUTH_LOCAL_AUTH_DISABLED`).
-- Остальные endpoints (кроме `GET /api/health`) защищены `JwtAuthGuard` + `RolesGuard`.
+- Остальные endpoints (кроме проверок здоровья и SSO-прокси) защищены `JwtAuthGuard` + `RolesGuard`.
 - Роли доступа (app-level): `ADMIN`, `EDITOR`, `VIEWER`, `FINANCE`.
+
+## Помесячный ресурсный план
+
+Все маршруты ниже используют префикс `/api/resource-plan`. JWT определяет текущий план. Владельцу и роли `FINANCE` доступны финансовые данные. Для наблюдателя их видимость задаёт владелец, планировщик получает только распределение загрузки.
+
+| Метод и путь | Назначение |
+|---|---|
+| `GET /:year` | Матрица, месячные суммы загрузки, доступные по роли затраты и годовые лимиты. |
+| `PATCH /:year/cell` | Сохранить ячейку. Поля `projectId`, `employeeId`, `month` (1–12), `percent` и предыдущее значение `expected`. Конфликт возвращает 409. |
+| `PATCH /:year/settings` | Владелец передаёт `viewerFinancials` либо пару `projectId` и `limit`. Значение `null` снимает лимит. |
+| `PATCH /employee/:id/dates` | Владелец задаёт `hiredOn` и `leftOn` в формате YYYY-MM-DD либо `null`. История окладов редактируется через `/api/cost-rates`. |
+| `GET /:year/proposals/:month` | Получить варианты замены, проценты до и после вычисляются из начальной загрузки и объёма переноса. |
+| `POST /:year/quote` | Пересчитать выбранный вариант с изменённым полем `amount`. |
+| `POST /:year/transfer` | Применить подтверждённое предложение. Возвращает идентификатор изменения. |
+| `POST /:year/undo/:id` | Отменить последнюю замену, если её назначения с тех пор сохранили свои версии. |
+| `GET /:year/export` | Получить XLSX в пределах прав пользователя. |
+| `POST /:year/preview`, `POST /:year/import` | Отправить `multipart/form-data` с полем `file`. Для применения добавить `digest` из предпросмотра. Поле `destination=new` выбирает новую компанию, по умолчанию импорт идёт в текущий план владельца. |
 
 ## Health
 
 ### `GET /api/health`
 - Auth: public
 - Назначение: проверка доступности сервиса
-- Response: `{ status: "ok", timestamp: string }`
+- Response: `{ status: "ok", version: string, timestamp: string }`
+
+### `GET /api/health/ready`
+
+Проверяет подключение к PostgreSQL. При успехе возвращает версию сборки и HTTP 200, при недоступности БД возвращает HTTP 503.
 
 ## Auth
+
+### `POST /api/auth/session`
+
+Принимает JWT центральной SSO-сессии как bearer и возвращает `{ accessToken, user }`. Клиент хранит выданный токен в своей вкладке и заменяет его при выборе другого плана. Членство и роль проверяются при каждом запросе.
 
 ### `POST /api/auth/login`
 - Auth: public
@@ -44,7 +69,7 @@
 
 ### `GET /api/sso/get-token`
 - Auth: public (но требует cookies central auth)
-- Назначение: получить JWT центральной auth-сессии для последующих запросов в Projo API.
+- Назначение: получить JWT центральной auth-сессии для обмена через `POST /api/auth/session`.
 - Response: `{ authenticated: boolean, token?: string, email?: string | null, ... }`
 
 Примечание:
@@ -260,21 +285,21 @@
 - Все endpoints раздела работают в рамках активного `workspaceId` из JWT.
 
 ### `POST /api/cost-rates`
-- Roles: `ADMIN | EDITOR | FINANCE`
-- Body: `CreateCostRateDto`
+- Roles: `ADMIN | FINANCE`
+- Для месячного оклада передать `employeeId`, `amountPerMonth`, валюту, дату `validFrom` и совместимую часовую ставку `amountPerHour`. Сохранение на ту же дату корректирует запись, другая дата создаёт период истории.
 
 ### `GET /api/cost-rates`
-- Roles: `ADMIN | EDITOR | VIEWER | FINANCE`
+- Roles: `ADMIN | FINANCE`
 
 ### `GET /api/cost-rates/:id`
-- Roles: `ADMIN | EDITOR | VIEWER | FINANCE`
+- Roles: `ADMIN | FINANCE`
 
 ### `PATCH /api/cost-rates/:id`
-- Roles: `ADMIN | EDITOR | FINANCE`
+- Roles: `ADMIN | FINANCE`
 - Body: `UpdateCostRateDto`
 
 ### `DELETE /api/cost-rates/:id`
-- Roles: `ADMIN | EDITOR | FINANCE`
+- Roles: `ADMIN | FINANCE`
 
 ## Projects
 
@@ -290,6 +315,10 @@
 ### `GET /api/projects`
 - Roles: `ADMIN | EDITOR | VIEWER | FINANCE`
 
+### `GET /api/projects/year/:year/details`
+
+Возвращает детали проектов, пересекающих год, одним ответом. Часы доступны участникам плана. Финансовая сводка доступна ADMIN и FINANCE. Для нескольких валют отдельные итоги находятся в `byCurrency`.
+
 ### `GET /api/projects/:id`
 - Roles: `ADMIN | EDITOR | VIEWER | FINANCE`
 - Возвращает `teamTemplate` (если привязан) с ролями шаблона.
@@ -297,6 +326,7 @@
 ### `PATCH /api/projects/:id`
 - Roles: `ADMIN | EDITOR`
 - Body: `UpdateProjectDto`
+  - `shiftAssignments: true` переносит даты назначений и точки кривых на величину сдвига начала проекта в одной транзакции.
   - поддерживает `teamTemplateId?: string | null` (отвязка через `null`/пустое значение в payload клиента).
 
 ### `DELETE /api/projects/:id`

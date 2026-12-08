@@ -2,6 +2,9 @@ name: Nightly API Smoke
 
 on:
   workflow_dispatch:
+  pull_request:
+  schedule:
+    - cron: '17 2 * * *'
 
 jobs:
   api-e2e-smoke:
@@ -53,6 +56,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://projo:projo@localhost:5432/projo?schema=public
           PORT: 4000
+          CALENDAR_API_URL: http://127.0.0.1:54391
           LOCAL_AUTH_ENABLED: 'true'
           BOOTSTRAP_ADMIN_EMAIL: admin@projo.local
           BOOTSTRAP_ADMIN_PASSWORD: ProjoAdmin!2026
@@ -61,13 +65,15 @@ jobs:
           JWT_ACTIVE_KID: k1
           ALLOWED_ORIGINS: http://localhost:5173
         run: |
+          node scripts/calendar-test-fixture.mjs &
+          echo "CALENDAR_PID=$!" >> $GITHUB_ENV
           node apps/api/dist/main.js &
           echo "API_PID=$!" >> $GITHUB_ENV
 
-      - name: Wait for /api/health
+      - name: Wait for database readiness
         run: |
           for i in {1..40}; do
-            if curl -fsS http://localhost:4000/api/health >/dev/null; then
+            if curl -fsS http://localhost:4000/api/health/ready >/dev/null; then
               echo "api health ok"
               exit 0
             fi
@@ -81,11 +87,19 @@ jobs:
           E2E_API_URL: http://localhost:4000/api
           E2E_USER_EMAIL: admin@projo.local
           E2E_USER_PASSWORD: ProjoAdmin!2026
-        run: node --test ./scripts/e2e-api-smoke.test.mjs
+          E2E_MIN_TESTS: '17'
+          E2E_MAX_SKIPPED: '0'
+        run: npm run test:e2e:api:gate
+
+      - name: Verify resource planning and XLSX round trip
+        env:
+          E2E_API_URL: http://localhost:4000/api
+        run: npm run test:e2e:resources
 
       - name: Stop API
         if: always()
         run: |
+          if [[ -n "${CALENDAR_PID:-}" ]]; then kill "$CALENDAR_PID" || true; fi
           if [[ -n "${API_PID:-}" ]]; then
             kill "$API_PID" || true
           fi

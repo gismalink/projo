@@ -1,0 +1,96 @@
+.resource-panel {
+  padding: 1rem;
+}
+.resource-panel header,
+.resource-tools,
+.resource-navigation,
+.resource-person form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 0.75rem 0;
+}
+.resource-panel header {
+  justify-content: space-between;
+}
+.resource-panel h2,
+.resource-panel h3 {
+  margin: 0.4rem 0;
+}
+.resource-navigation button[aria-pressed='true'],
+.resource-panel button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.resource-tools [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.resource-scroll {
+  overflow: auto;
+  margin: 1rem 0;
+  max-height: 72vh;
+}
+.resource-panel table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.resource-panel th,
+.resource-panel td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #8797a347;
+  text-align: right;
+  white-space: nowrap;
+}
+.resource-panel th:first-child,
+.resource-panel td:first-child {
+  text-align: left;
+}
+.resource-panel thead th {
+  position: sticky;
+  top: 0;
+  background: #31475a;
+  color: white;
+  z-index: 1;
+}
+.resource-group {
+  background: #68869825;
+}
+.resource-panel input[type='number'] {
+  width: 6em;
+}
+.resource-panel input[type='checkbox'] {
+  width: auto;
+}
+.resource-panel aside {
+  padding: 0.8rem;
+  border: 1px solid #8997aa88;
+  margin: 0.75rem 0;
+}
+.resource-panel [role='alert'] {
+  color: #bf3e38;
+}
+.resource-panel .load-under {
+  background: #ffe49e;
+  color: #4e3300;
+}
+.resource-panel .load-full {
+  background: #beebcd;
+  color: #124d29;
+}
+.resource-panel .load-over {
+  background: #ffd0cb;
+  color: #75221c;
+}
+.resource-panel summary {
+  cursor: pointer;
+}
+.resource-person label {
+  display: grid;
+  gap: 0.25rem;
+}

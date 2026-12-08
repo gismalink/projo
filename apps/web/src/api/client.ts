@@ -1,4 +1,15 @@
-const API_URL = import.meta.env.VITE_API_URL ?? '/api';
+import { requestSignal } from './session';
+export { canReadRates, sessionIsCurrent, setApiSession } from './session';
+export const API_URL = import.meta.env.VITE_API_URL ?? '/api';
+
+export async function uploadResourcePlan(file:File,year:number,token:string,digest?:string,newCompany=false){
+  const form=new FormData();
+  form.set('file',file);
+  if(digest)form.set('digest',digest);
+  if(newCompany)form.set('destination','new');
+  return requestFormData<{digest:string;counts:{employees:number;projects:number;assignments:number};workspaceId?:string}>(
+    '/resource-plan/'+year+(digest?'/import':'/preview'),form,token);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -273,7 +284,7 @@ export type CreateProjectPayload = {
   links?: string[];
   teamTemplateId?: string;
 };
-export type UpdateProjectPayload = Partial<CreateProjectPayload>;
+export type UpdateProjectPayload = Partial<CreateProjectPayload> & { shiftAssignments?: boolean };
 export type CopyProjectPayload = {
   name?: string;
 };
@@ -431,6 +442,7 @@ export type CostRateItem = {
   employeeId: string | null;
   roleId: string | null;
   amountPerHour: string | number;
+  amountPerMonth?: string | number | null;
   currency: string;
   validFrom: string;
   validTo: string | null;
@@ -442,6 +454,7 @@ export type CreateCostRatePayload = {
   employeeId?: string;
   roleId?: string;
   amountPerHour: number;
+  amountPerMonth?: number;
   currency?: string;
   validFrom: string;
   validTo?: string;
@@ -491,14 +504,16 @@ export type ProjectDetail = {
       };
     }>;
   } | null;
+  hours?: { totalPlannedHours: number; totalActualHours: number; totalLostHours: number };
   costSummary?: {
     totalPlannedHours: number;
     totalActualHours: number;
     totalLostHours: number;
-    totalPlannedCost: number;
-    totalActualCost: number;
-    totalLostCost: number;
-    currency: string;
+    totalPlannedCost: number | null;
+    totalActualCost: number | null;
+    totalLostCost: number | null;
+    currency: string | null;
+    byCurrency?: Array<{ currency: string; totalPlannedCost: number; totalActualCost: number; totalLostCost: number }>;
     missingRateDays: number;
     missingRateHours: number;
   };
@@ -571,9 +586,10 @@ export type CalendarHealthResponse = {
   nextYear: CalendarHealthYearState;
 };
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
+    signal: requestSignal(token, path === '/auth/session'),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -614,9 +630,10 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   return (await response.json()) as T;
 }
 
-async function requestFormData<T>(path: string, formData: FormData, token: string): Promise<T> {
+export async function requestFormData<T>(path: string, formData: FormData, token: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     method: 'POST',
+    signal: requestSignal(token),
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -672,6 +689,7 @@ export const api = {
     request<AuthUser>('/auth/me', { method: 'PATCH', body: JSON.stringify(payload) }, token),
   changePassword: (payload: ChangePasswordPayload, token: string) =>
     request<{ success: true }>('/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }, token),
+  bindSession: (token: string) => request<LoginResponse>('/auth/session', { method: 'POST' }, token),
   logout: (token: string) => request<{ success: true }>('/auth/logout', { method: 'POST' }, token),
 
   ssoGetToken: () => request<SsoGetTokenResponse>('/sso/get-token', { credentials: 'include' }),
@@ -705,9 +723,10 @@ export const api = {
     }
     return requestFormData<AiImportNormalizeResponse>('/imports/xlsx/company/ai/normalize', formData, token);
   },
-  normalizeAndApplyImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
+  normalizeAndApplyImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string; targetWorkspaceId?: string }) => {
     const formData = new FormData();
     formData.append('message', message);
+    if (options?.targetWorkspaceId) formData.append('targetWorkspaceId', options.targetWorkspaceId);
     if (options?.sheetName) {
       formData.append('sheetName', options.sheetName);
     }
@@ -724,8 +743,9 @@ export const api = {
     }
     return requestFormData<CompanyXlsxImportPreviewResponse>('/imports/xlsx/company/preview', formData, token);
   },
-  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string) => {
+  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string, targetWorkspaceId?: string) => {
     const formData = new FormData();
+    if (targetWorkspaceId) formData.append('targetWorkspaceId', targetWorkspaceId);
     formData.append('file', file);
     if (sheetName) {
       formData.append('sheetName', sheetName);
@@ -862,6 +882,7 @@ export const api = {
   updateAssignment: (assignmentId: string, payload: UpdateAssignmentPayload, token: string) =>
     request(`/assignments/${assignmentId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
   deleteAssignment: (assignmentId: string, token: string) => request(`/assignments/${assignmentId}`, { method: 'DELETE' }, token),
+  getYearDetails: (year: number, token: string) => request<ProjectDetail[]>(`/projects/year/${year}/details`, {}, token),
   getCostRates: (token: string) => request<CostRateItem[]>('/cost-rates', {}, token),
   createCostRate: (payload: CreateCostRatePayload, token: string) =>
     request<CostRateItem>('/cost-rates', { method: 'POST', body: JSON.stringify(payload) }, token),

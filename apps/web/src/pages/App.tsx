@@ -132,8 +132,6 @@ export function App() {
     if (!previousTokenRef.current) {
       setIsProjectHomeOpen(true);
     }
-    void app.loadMyCompanies();
-    void app.loadMyProjects();
 
     previousTokenRef.current = app.token;
   }, [app.token]);
@@ -171,7 +169,7 @@ export function App() {
   const isEditor = app.currentUserRole === 'EDITOR';
   const canUseCompanyAdminTabs = isCompanyOwner;
   const canManageTimeline = app.currentUserRole === 'ADMIN' || app.currentUserRole === 'EDITOR';
-  const canSeedDemoWorkspace = app.currentUserRole === 'ADMIN' || app.currentUserRole === 'EDITOR';
+  const canSeedDemoWorkspace = app.currentUserRole === 'ADMIN';
   const canViewParticipants = isOwner || isEditor;
   const canInviteParticipants = Boolean(settingsProjectAccess?.isOwner);
   const projectMemberSearchValue = projectMemberSearch.trim().toLowerCase();
@@ -332,8 +330,9 @@ export function App() {
   };
 
   const handleCreateDemoProjectSpaceCard = async () => {
-    await app.handleCreateProjectSpace('Demo plan');
-    await app.handleSeedDemoWorkspace();
+    const session = await app.handleCreateProjectSpace('Demo plan');
+    if (!session) return;
+    await app.handleSeedDemoWorkspace(session.accessToken);
     setIsProjectHomeOpen(false);
   };
 
@@ -465,6 +464,8 @@ export function App() {
       return;
     }
 
+    const destination = window.prompt(t.importDestination, '1')?.trim();
+    if (destination !== '1' && destination !== '2') return;
     const message = aiQuestion.trim() || t.aiAssistantNormalizeAutoprompt;
 
     setAiRawDownload(null);
@@ -480,13 +481,12 @@ export function App() {
     try {
       const result = await api.normalizeAndApplyImportWithAi(message, app.token, {
         file: aiSourceFile,
+        targetWorkspaceId: destination === '2' ? app.currentWorkspaceId : undefined,
         sheetName: aiSelectedSheet,
       });
 
       setAiRawDownload(result.llmRaw);
-
-      await app.loadMyCompanies();
-      await app.loadMyProjects();
+      await app.handleSwitchProjectSpace(result.apply.workspace.id);
 
       const attemptsText = `${result.attempts.used}/${result.attempts.max}`;
       setAiNormalizeStatus(

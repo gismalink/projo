@@ -1,6 +1,6 @@
 # Release Runbook (test/prod)
 
-Актуализация: 2026-02-24
+Актуализация 2 декабря 2026 года
 
 ## Оперативное правило (для команд в чате)
 - Деплой делается **на сервере по SSH**, repo лежит в `~/srv/projo`.
@@ -9,6 +9,8 @@
    - `ssh mac-mini 'cd ~/srv/projo && ./scripts/examples/deploy-test-from-ref.sh origin/feature/<name> ~/srv/projo'`
 - Prod (пример):
    - `ssh mac-mini 'cd ~/srv/projo && ./scripts/examples/deploy-prod-from-ref.sh origin/main ~/srv/projo'`
+
+Скрипты требуют чистую серверную копию и утилиту `jq`. При сборке передают полный Git SHA через `BUILD_VERSION` и перед записью маркера сверяют этот SHA в `/version.json` и `/api/health/ready`. Production-скрипт проверяет, что коммит входит в опубликованную основную ветку origin. При rollback эта проверка также обязательна.
 
 ## 1) Модель окружений
 - `dev` — локально на машине разработчика, без внешней публикации.

@@ -88,9 +88,17 @@ export class CalendarService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private validHoliday(year: number, item: ExternalHolidayItem) {
+    if (!item || typeof item.name !== 'string' || !item.name.trim() || typeof item.date !== 'string') return false;
+    const day = item.date.slice(0, 10);
+    const parsed = new Date(day + 'T00:00:00Z');
+    return Number.isFinite(Date.parse(item.date)) && Number.isFinite(parsed.getTime()) && parsed.getUTCFullYear() === year &&
+      parsed.toISOString().slice(0, 10) === day;
+  }
+
   private buildYearDays(year: number, holidays: ExternalHolidayItem[]) {
     const holidayByDate = new Map(
-      holidays.map((item) => [new Date(item.date).toISOString().slice(0, 10), item.name]),
+      holidays.map((item) => [item.date.slice(0, 10), item.name]),
     );
     const daysInYear = this.getDaysInYear(year);
     const sourceSyncedAt = new Date();
@@ -166,7 +174,12 @@ export class CalendarService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const payload = await this.fetchYearHolidays(year);
-      const days = this.buildYearDays(year, payload.holidays ?? []);
+      if (!payload || Number(payload.year) !== year || !Array.isArray(payload.holidays) || payload.holidays.length === 0 ||
+          Number(payload.status) >= 400 ||
+          !payload.holidays.every(item => this.validHoliday(year, item))) {
+        throw new BadGatewayException(ErrorCode.CALENDAR_SYNC_FAILED);
+      }
+      const days = this.buildYearDays(year, payload.holidays);
 
       await this.prisma.$transaction([
         this.prisma.calendarDay.deleteMany({ where: { sourceYear: year } }),

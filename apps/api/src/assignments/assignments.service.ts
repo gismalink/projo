@@ -1,3 +1,4 @@
+import { getAverageAssignmentLoadPercent } from '../common/load-profile.utils';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode } from '../common/error-codes';
 import { PrismaService } from '../common/prisma.service';
@@ -57,30 +58,9 @@ export class AssignmentsService {
     assignmentStartDate: Date,
     assignmentEndDate: Date,
   ): number {
-    if (profile.mode !== 'curve' || !profile.points || profile.points.length < 2) {
-      return 100;
-    }
-
-    const totalDurationMs = assignmentEndDate.getTime() - assignmentStartDate.getTime();
-    if (totalDurationMs <= 0) {
-      return profile.points[0]?.value ?? 100;
-    }
-
-    let weightedArea = 0;
-    for (let index = 0; index < profile.points.length - 1; index += 1) {
-      const current = profile.points[index]!;
-      const next = profile.points[index + 1]!;
-      const start = this.ensureValidLoadProfilePointDate(current.date).getTime();
-      const end = this.ensureValidLoadProfilePointDate(next.date).getTime();
-      const duration = Math.max(0, end - start);
-      if (duration === 0) {
-        continue;
-      }
-
-      weightedArea += ((current.value + next.value) / 2) * duration;
-    }
-
-    const average = weightedArea / totalDurationMs;
+    const average = getAverageAssignmentLoadPercent({
+      assignmentStartDate, assignmentEndDate, loadProfile: profile, allocationPercent: 100,
+    });
     return Number(average.toFixed(2));
   }
 

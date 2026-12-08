@@ -1,3 +1,4 @@
+import { WorkspaceAccessService } from './workspace-access.service';
 import { Injectable } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -76,7 +77,7 @@ const COMPANY_HOME_WORKSPACE_PREFIX = '__company_home__:';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly workspaceAccess: WorkspaceAccessService) {}
 
   private companyHomeWorkspaceName(companyId: string) {
     return `${COMPANY_HOME_WORKSPACE_PREFIX}${companyId}`;
@@ -603,8 +604,8 @@ export class UsersService {
     }));
   }
 
-  async listCompaniesForUser(userId: string): Promise<{ activeCompanyId: string; companies: CompanyMembershipItem[] }> {
-    const { workspaceId: activeWorkspaceId } = await this.ensureActiveWorkspaceForUser(userId);
+  async listCompaniesForUser(userId: string, requestedWorkspaceId?: string): Promise<{ activeCompanyId: string; companies: CompanyMembershipItem[] }> {
+    const activeWorkspaceId = requestedWorkspaceId ?? (await this.ensureActiveWorkspaceForUser(userId)).workspaceId;
 
     const memberships = await this.prisma.workspaceMember.findMany({
       where: { userId },
@@ -790,7 +791,7 @@ export class UsersService {
     };
   }
 
-  async createCompany(ownerUserId: string, name: string): Promise<{ id: string; name: string } | null> {
+  async createCompany(ownerUserId: string, name: string): Promise<{ id: string; name: string; workspaceId: string } | null> {
     const owner = await this.prisma.user.findUnique({
       where: { id: ownerUserId },
       select: { id: true },
@@ -825,7 +826,7 @@ export class UsersService {
         },
       });
 
-      return company;
+      return { ...company, workspaceId: workspace.id };
     });
 
     return created;
@@ -990,7 +991,7 @@ export class UsersService {
     return { workspaceId: created.id };
   }
 
-  async createProjectSpace(userId: string, name: string) {
+  async createProjectSpace(userId: string, name: string, requestedWorkspaceId?: string) {
     const trimmedName = name.trim();
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -1000,39 +1001,17 @@ export class UsersService {
       },
     });
 
-    const companyId = user?.activeWorkspaceId
-      ? await this.ensureWorkspaceCompanyId(user.activeWorkspaceId)
+    const activeId = requestedWorkspaceId ?? user?.activeWorkspaceId;
+    const companyId = activeId
+      ? await this.ensureWorkspaceCompanyId(activeId)
       : await this.ensureOwnerCompanyId(userId, user?.fullName);
-    const workspace = await this.prisma.workspace.create({
-      data: {
-        name: trimmedName,
-        ownerUserId: userId,
-        companyId,
-      },
-    });
-
-    await this.prisma.workspaceMember.create({
-      data: {
-        workspaceId: workspace.id,
-        userId,
-        role: AppRole.ADMIN,
-      },
-    });
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        activeWorkspaceId: workspace.id,
-      },
-    });
-
-    return workspace;
+    return this.workspaceAccess.createPlan(userId, trimmedName, companyId);
   }
 
   async copyProjectSpace(ownerUserId: string, sourceWorkspaceId: string, name: string) {
     const sourceWorkspace = await this.prisma.workspace.findUnique({
       where: { id: sourceWorkspaceId },
-      select: { id: true, ownerUserId: true, companyId: true },
+      select: { id: true, ownerUserId: true, companyId: true, viewerFinancials: true },
     });
 
     if (!sourceWorkspace || sourceWorkspace.ownerUserId !== ownerUserId) {
@@ -1064,6 +1043,7 @@ export class UsersService {
           name: name.trim(),
           ownerUserId,
           companyId: sourceCompanyId,
+          viewerFinancials: sourceWorkspace.viewerFinancials,
         },
         select: {
           id: true,
@@ -1100,6 +1080,7 @@ export class UsersService {
         where: { workspaceId: sourceWorkspaceId },
         include: {
           members: true,
+          budgetLimits: true,
           assignments: true,
         },
       });
@@ -1113,6 +1094,7 @@ export class UsersService {
             description: sourceProject.description,
             status: sourceProject.status,
             priority: sourceProject.priority,
+            budgetLimits: { create: sourceProject.budgetLimits.map(({year,amount}) => ({year,amount})) },
             startDate: sourceProject.startDate,
             endDate: sourceProject.endDate,
             links: sourceProject.links === null ? Prisma.JsonNull : (sourceProject.links as Prisma.InputJsonValue),
@@ -1178,6 +1160,7 @@ export class UsersService {
         select: {
           employeeId: true,
           roleId: true,
+          amountPerMonth: true,
           amountPerHour: true,
           currency: true,
           validFrom: true,
@@ -1191,6 +1174,7 @@ export class UsersService {
             workspaceId: copiedWorkspace.id,
             employeeId: rate.employeeId,
             roleId: rate.roleId,
+            amountPerMonth: rate.amountPerMonth,
             amountPerHour: rate.amountPerHour,
             currency: rate.currency,
             validFrom: rate.validFrom,
@@ -1485,38 +1469,15 @@ export class UsersService {
     return this.listProjectMembers(workspaceId);
   }
 
-  async switchActiveProjectSpace(userId: string, workspaceId: string) {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId,
-          userId,
-        },
-      },
-      select: {
-        workspaceId: true,
-      },
-    });
-
-    if (!membership) {
-      return null;
-    }
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { activeWorkspaceId: workspaceId },
-    });
-
-    return membership;
-  }
-
-  async resolveAuthContextByUserId(userId: string): Promise<UserAuthContext | null> {
+  async resolveAuthContextByUserId(userId: string, requestedWorkspaceId?: string): Promise<UserAuthContext | null> {
     const user = await this.findById(userId);
     if (!user) {
       return null;
     }
 
-    const { workspaceId, workspaceRole } = await this.ensureActiveWorkspaceForUser(user.id);
+    const { workspaceId, workspaceRole } = requestedWorkspaceId
+      ? await this.workspaceAccess.requireMembership(user.id, requestedWorkspaceId)
+      : await this.ensureActiveWorkspaceForUser(user.id);
 
     return {
       user,
@@ -1525,13 +1486,13 @@ export class UsersService {
     };
   }
 
-  async resolveAuthContextByEmail(email: string): Promise<UserAuthContext | null> {
+  async resolveAuthContextByEmail(email: string, workspaceId?: string): Promise<UserAuthContext | null> {
     const user = await this.findByEmail(email);
     if (!user) {
       return null;
     }
 
-    return this.resolveAuthContextByUserId(user.id);
+    return this.resolveAuthContextByUserId(user.id, workspaceId);
   }
 
   async updateProfile(userId: string, payload: { fullName: string }) {

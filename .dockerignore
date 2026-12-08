@@ -19,3 +19,5 @@
 # misc
 **/*.log
 **/.DS_Store
+backups/
+**/*.tsbuildinfo

@@ -29,7 +29,6 @@ type ProjectTimelineItemProps = {
   monthBoundaryPercents: number[];
   todayPosition: string | null;
   projectFact: { style: { left: string; width: string }; startIso: string; endIso: string } | null;
-  projectHourStats?: { actualHours: number; lostHours: number };
   projectErrors?: Array<{ key: string; message: string }>;
   displayTooltipMode: 'move' | 'resize-start' | 'resize-end';
   tooltipMode: 'move' | 'resize-start' | 'resize-end' | null;
@@ -76,7 +75,6 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
     monthBoundaryPercents,
     todayPosition,
     projectFact,
-    projectHourStats,
     projectErrors,
     displayTooltipMode,
     tooltipMode,
@@ -99,6 +97,15 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
     onBeginPlanDrag,
     children,
   } = props;
+
+  const hours = detail?.hours ?? detail?.costSummary;
+
+  function costLabel(field: 'totalPlannedCost' | 'totalActualCost' | 'totalLostCost') {
+    const summary = detail?.costSummary;
+    if (!summary) return '—';
+    if (summary.currency && summary[field] != null) return formatPlannedCost(Number(summary[field]), summary.currency);
+    return summary.byCurrency?.map(row => formatPlannedCost(row[field], row.currency)).join(' + ') || '—';
+  }
 
   const [isProjectEditOpen, setIsProjectEditOpen] = useState(false);
   const [draftCode, setDraftCode] = useState(row.code);
@@ -322,42 +329,42 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="clock" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? Number(detail.costSummary.totalPlannedHours).toFixed(1) : '—'}</span>
+                <span className="timeline-kpi-value">{hours?.totalPlannedHours.toFixed(1) ?? '—'}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.plannedHoursLabel}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="check" size={13} />
-                <span className="timeline-kpi-value">{(projectHourStats?.actualHours ?? 0).toFixed(1)}</span>
+                <span className="timeline-kpi-value">{hours?.totalActualHours.toFixed(1) ?? '—'}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.factHoursShort}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="x" size={13} />
-                <span className="timeline-kpi-value">{(projectHourStats?.lostHours ?? 0).toFixed(1)}</span>
+                <span className="timeline-kpi-value">{hours?.totalLostHours.toFixed(1) ?? '—'}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.lostHoursShort}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="coins" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? formatPlannedCost(Number(detail.costSummary.totalPlannedCost), detail.costSummary.currency) : '—'}</span>
+                <span className="timeline-kpi-value">{costLabel('totalPlannedCost')}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.plannedCostLabel}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="check" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? formatPlannedCost(Number(detail.costSummary.totalActualCost), detail.costSummary.currency) : '—'}</span>
+                <span className="timeline-kpi-value">{costLabel('totalActualCost')}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.factCostLabel}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="alert" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? formatPlannedCost(Number(detail.costSummary.totalLostCost), detail.costSummary.currency) : '—'}</span>
+                <span className="timeline-kpi-value">{costLabel('totalLostCost')}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.lostCostLabel}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="calendar" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? detail.costSummary.missingRateDays : 0}</span>
+                <span className="timeline-kpi-value">{detail?.costSummary?.missingRateDays ?? '—'}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateDaysLabel}</span>
               </span>
               <span className="timeline-kpi-item">
                 <Icon name="clock" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary ? Number(detail.costSummary.missingRateHours).toFixed(1) : '0.0'}</span>
+                <span className="timeline-kpi-value">{detail?.costSummary?.missingRateHours.toFixed(1) ?? '—'}</span>
                 <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateHoursLabel}</span>
               </span>
               <span className="timeline-kpi-item">

@@ -63,7 +63,13 @@ function shiftIsoByDays(iso, days) {
 async function getAccessToken(t) {
   if (!(await ensureApiAvailable(t))) return null;
 
-  if (accessTokenOverride) return accessTokenOverride;
+  if (accessTokenOverride) {
+    const bound = await request('/auth/session', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + accessTokenOverride },
+    });
+    assert.equal(bound.response.status, 201);
+    return bound.payload.accessToken;
+  }
 
   if (authMode === 'sso') {
     t.skip('SSO mode: set E2E_ACCESS_TOKEN to run authenticated API smoke.');
@@ -1562,4 +1568,149 @@ smokeTest('API e2e smoke: account register + me + password change', 'extended', 
   });
   assert.equal(relogin.response.status, 201, 'login with updated password should return 201');
   assert.equal(typeof relogin.payload?.accessToken, 'string', 'login after password change should return accessToken');
+});
+
+async function reviewRequest(token, method, path, body, expected = method === 'POST' ? 201 : 200) {
+  const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  const result = await request(path, {
+    method, headers, body: body instanceof FormData ? body : JSON.stringify(body),
+  });
+  assert.equal(result.response.status, expected, method + ' ' + path + ' returned ' + result.response.status + ': ' +
+    (result.payload?.message ?? 'unexpected status'));
+  return result.payload;
+}
+
+async function newReviewUser(t) {
+  if (!(await ensureApiAvailable(t))) return;
+  if (authMode === 'sso' || accessTokenOverride) {
+    t.skip('Requires local account registration');
+    return;
+  }
+  const id = crypto.randomUUID();
+  return reviewRequest(null, 'POST', '/auth/register', {
+    fullName: 'Review ' + id, email: id + '@example.org', password: 'Local-test-' + id,
+  });
+}
+
+smokeTest('Review: tab isolation, role changes and membership revocation', 'extended', async t => {
+  const owner = await newReviewUser(t);
+  if (!owner) return;
+  const guestHome = await newReviewUser(t);
+  const guest = await reviewRequest(guestHome.accessToken, 'POST', '/auth/projects', { name: 'Guest plan' });
+  const a = await reviewRequest(owner.accessToken, 'POST', '/auth/projects', { name: 'Plan A' });
+  const b = await reviewRequest(a.accessToken, 'POST', '/auth/projects', { name: 'Plan B' });
+  assert.notEqual(a.user.workspaceId, b.user.workspaceId);
+  assert.equal((await reviewRequest(a.accessToken, 'GET', '/auth/me')).workspaceId, a.user.workspaceId);
+  const project = await reviewRequest(a.accessToken, 'POST', '/projects', {
+    code: 'A', name: 'Only in A', startDate: '2026-01-01', endDate: '2026-02-28',
+  });
+  assert.equal((await reviewRequest(b.accessToken, 'GET', '/projects')).length, 0);
+  const skill = await reviewRequest(a.accessToken, 'POST', '/skills', { name: 'Plan A skill' });
+  assert.equal((await reviewRequest(guest.accessToken, 'GET', '/skills')).some(s => s.id === skill.id), false);
+  await reviewRequest(guest.accessToken, 'PATCH', '/skills/' + skill.id, { name: 'new name' }, 404);
+  const members = '/auth/projects/' + a.user.workspaceId;
+  await reviewRequest(a.accessToken, 'POST', members + '/invite', { email: guest.user.email, permission: 'editor' });
+  const bound = await reviewRequest(guest.accessToken, 'POST', '/auth/projects/switch', { projectId: a.user.workspaceId });
+  await reviewRequest(bound.accessToken, 'POST', '/auth/projects', { name: 'Forbidden shared company plan' }, 403);
+  for (const role of ['editor', 'viewer']) {
+    await reviewRequest(a.accessToken, 'PATCH', members + '/members/' + guest.user.id, { permission: role });
+    await reviewRequest(bound.accessToken, 'GET', '/cost-rates', undefined, 403);
+    const details = await reviewRequest(bound.accessToken, 'GET', '/projects/' + project.id);
+    assert.equal(details.costSummary, undefined);
+    assert.equal(details.hours.totalPlannedHours, 0);
+    assert.equal((await reviewRequest(bound.accessToken, 'GET', '/projects/year/2026/details'))[0].costSummary, undefined);
+  }
+  await reviewRequest(a.accessToken, 'DELETE', members + '/members/' + guest.user.id);
+  await reviewRequest(bound.accessToken, 'GET', '/projects', undefined, 403);
+});
+
+smokeTest('Review: salary history, mixed currencies, separate plans and atomic date shifts', 'extended', async t => {
+  const owner = await newReviewUser(t);
+  if (!owner) return;
+  const plan = await reviewRequest(owner.accessToken, 'POST', '/auth/projects', { name: 'Budget plan' });
+  const token = plan.accessToken;
+  await reviewRequest(token, 'POST', '/roles/defaults');
+  const role = (await reviewRequest(token, 'GET', '/roles'))[0];
+  const project = await reviewRequest(token, 'POST', '/projects', {
+    code: 'COST', name: 'Salary history', startDate: '2026-01-01', endDate: '2026-02-28',
+  });
+  const addPerson = async name => reviewRequest(token, 'POST', '/employees', { fullName: name, roleId: role.id });
+  const person = await addPerson('Employee one');
+  const setSalary = (who, validFrom, amountPerMonth, currency, activeToken = token) =>
+    reviewRequest(activeToken, 'POST', '/cost-rates', { employeeId: who.id, validFrom, amountPerMonth, currency, amountPerHour: 1 });
+  const assignment = await reviewRequest(token, 'POST', '/assignments', {
+    projectId: project.id, employeeId: person.id, assignmentStartDate: '2026-01-01',
+    assignmentEndDate: '2026-02-28', allocationPercent: 50,
+  });
+  await setSalary(person, '2026-01-01', 100000, 'RUB');
+  await setSalary(person, '2026-02-01', 120000, 'RUB');
+  await setSalary(person, '2026-02-01', 120000, 'RUB');
+  const otherPlan = await reviewRequest(token, 'POST', '/auth/projects', { name: 'Other plan' });
+  await setSalary(person, '2026-02-02', 999, 'USD', otherPlan.accessToken);
+  assert.equal((await reviewRequest(token, 'GET', '/cost-rates')).length, 2);
+  const detail = () => reviewRequest(token, 'GET', '/projects/' + project.id);
+  assert.equal((await detail()).costSummary.totalPlannedCost, 110000);
+  const second = await addPerson('Employee two');
+  await setSalary(second, '2026-01-01', 100, 'USD');
+  await reviewRequest(token, 'POST', '/assignments', {
+    projectId: project.id, employeeId: second.id, assignmentStartDate: '2026-01-01',
+    assignmentEndDate: '2026-01-31', allocationPercent: 100,
+  });
+  const mixed = (await detail()).costSummary;
+  assert.equal(mixed.totalPlannedCost, null);
+  assert.deepEqual(Object.fromEntries(mixed.byCurrency.map(x => [x.currency, x.totalPlannedCost])), { USD: 100, RUB: 110000 });
+  const triangle = await reviewRequest(token, 'PATCH', '/assignments/' + assignment.id, {
+    assignmentStartDate: '2026-01-01', assignmentEndDate: '2026-01-03',
+    loadProfile: { mode: 'curve', points: [0,100,0].map((value, i) => ({ date: '2026-01-0' + (i+1), value })) },
+  });
+  assert.equal(Number(triangle.allocationPercent), 33.33);
+  await reviewRequest(token, 'POST', '/projects', {
+    code: 'OTHER', name: 'Other project', startDate: '2026-01-01', endDate: '2026-02-28',
+  });
+  await reviewRequest(token, 'PATCH', '/projects/' + project.id, {
+    code: 'OTHER', startDate: '2026-01-02', endDate: '2026-03-01', shiftAssignments: true,
+  }, 409);
+  const unchanged = await detail();
+  assert.equal(unchanged.startDate.slice(0,10), '2026-01-01');
+  assert.equal(unchanged.assignments.find(a => a.id === assignment.id).assignmentStartDate.slice(0,10), '2026-01-01');
+  for (let attempt = 0; attempt < 2; attempt++)
+    await reviewRequest(token, 'PATCH', '/projects/' + project.id, {
+      startDate: '2026-01-02', endDate: '2026-03-01', shiftAssignments: true,
+    });
+  const moved = (await detail()).assignments.find(a => a.id === assignment.id);
+  assert.equal(moved.assignmentStartDate.slice(0,10), '2026-01-02');
+  assert.equal(moved.loadProfile.points[2].date.slice(0,10), '2026-01-04');
+});
+
+smokeTest('Review: concurrent XLSX retries and rollback of a conflicting merge', 'extended', async t => {
+  const owner = await newReviewUser(t);
+  if (!owner) return;
+  const { default: ExcelJS } = await import('exceljs');
+  async function book(rows) {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('План');
+    sheet.addRow(['Проект', 'Сотрудник', ...Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)))]);
+    for (const row of rows) sheet.addRow([...row, ...Array(12).fill(50)]);
+    return new Blob([await workbook.xlsx.writeBuffer()]);
+  }
+  function apply(file, target, status = 201) {
+    const body = new FormData();
+    body.set('file', file, 'plan.xlsx');
+    if (target) body.set('targetWorkspaceId', target);
+    return reviewRequest(owner.accessToken, 'POST', '/imports/xlsx/company/apply', body, status);
+  }
+  const rows = [['Existing', 'First Employee']];
+  const file = await book(rows);
+  const [first, retry] = await Promise.all([apply(file), apply(file)]);
+  assert.deepEqual(first, retry);
+  const target = first.workspace.id;
+  const bound = await reviewRequest(owner.accessToken, 'POST', '/auth/projects/switch', { projectId: target });
+  const token = bound.accessToken;
+  assert.deepEqual((await apply(file, target)).counts, { employees: 1, projects: 1, assignments: 1 });
+  const [assignment] = await reviewRequest(token, 'GET', '/assignments');
+  await reviewRequest(token, 'PATCH', '/assignments/' + assignment.id, { assignmentStartDate: '2025-12-01' });
+  await apply(await book([['Rollback project', 'Rollback person'], ...rows]), target, 400);
+  assert.equal((await reviewRequest(token, 'GET', '/projects')).length, 1);
+  assert.equal((await reviewRequest(token, 'GET', '/employees')).length, 1);
 });

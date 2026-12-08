@@ -7,6 +7,7 @@ services:
       dockerfile: infra/Dockerfile.host
       target: api-runtime
       args:
+        BUILD_VERSION: ${BUILD_VERSION:-dev}
         VITE_API_URL: ${TEST_VITE_API_URL:-/api}
         VITE_AUTH_MODE: ${TEST_VITE_AUTH_MODE:-sso}
         VITE_AUTH_BASE_URL: ${TEST_VITE_AUTH_BASE_URL:-https://test.auth.gismalink.art}
@@ -32,6 +33,7 @@ services:
       dockerfile: infra/Dockerfile.host
       target: web-runtime
       args:
+        BUILD_VERSION: ${BUILD_VERSION:-dev}
         VITE_API_URL: ${TEST_VITE_API_URL:-/api}
         VITE_AUTH_MODE: ${TEST_VITE_AUTH_MODE:-sso}
         VITE_AUTH_BASE_URL: ${TEST_VITE_AUTH_BASE_URL:-https://test.auth.gismalink.art}
@@ -64,6 +66,7 @@ services:
       dockerfile: infra/Dockerfile.host
       target: api-runtime
       args:
+        BUILD_VERSION: ${BUILD_VERSION:-dev}
         VITE_API_URL: ${PROD_VITE_API_URL:-/api}
         VITE_AUTH_MODE: ${PROD_VITE_AUTH_MODE:-sso}
         VITE_AUTH_BASE_URL: ${PROD_VITE_AUTH_BASE_URL:-https://auth.gismalink.art}
@@ -89,6 +92,7 @@ services:
       dockerfile: infra/Dockerfile.host
       target: web-runtime
       args:
+        BUILD_VERSION: ${BUILD_VERSION:-dev}
         VITE_API_URL: ${PROD_VITE_API_URL:-/api}
         VITE_AUTH_MODE: ${PROD_VITE_AUTH_MODE:-sso}
         VITE_AUTH_BASE_URL: ${PROD_VITE_AUTH_BASE_URL:-https://auth.gismalink.art}

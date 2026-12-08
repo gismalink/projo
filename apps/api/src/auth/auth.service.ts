@@ -1,3 +1,4 @@
+import { WorkspaceAccessService } from '../users/workspace-access.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AppRole } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
@@ -120,6 +121,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
+    private readonly workspaceAccess: WorkspaceAccessService,
     private readonly jwtService: JwtService,
   ) {}
 
@@ -159,6 +161,12 @@ export class AuthService {
       role,
       workspaceId: payload.workspaceId,
     });
+  }
+
+  async bindSession(userId: string, workspaceId: string): Promise<LoginResponse> {
+    const context = await this.usersService.resolveAuthContextByUserId(userId, workspaceId);
+    if (!context) throw new UnauthorizedException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
+    return { accessToken: await this.issueAccessToken(context), user: this.mapUser(context) };
   }
 
   async login(email: string, password: string): Promise<LoginResponse> {
@@ -224,8 +232,8 @@ export class AuthService {
     };
   }
 
-  async getMe(userId: string): Promise<AccountUser> {
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+  async getMe(userId: string, workspaceId?: string): Promise<AccountUser> {
+    const context = await this.usersService.resolveAuthContextByUserId(userId, workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -237,14 +245,14 @@ export class AuthService {
     });
   }
 
-  async updateMe(userId: string, fullName: string): Promise<AccountUser> {
+  async updateMe(userId: string, fullName: string, workspaceId?: string): Promise<AccountUser> {
     const user = await this.usersService.findById(userId);
     if (!user) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
     const updated = await this.usersService.updateProfile(userId, { fullName });
 
-    const context = await this.usersService.resolveAuthContextByUserId(updated.id);
+    const context = await this.usersService.resolveAuthContextByUserId(updated.id, workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -289,8 +297,8 @@ export class AuthService {
     };
   }
 
-  async getMyCompanies(userId: string): Promise<CompaniesResponse> {
-    const list = await this.usersService.listCompaniesForUser(userId);
+  async getMyCompanies(userId: string, workspaceId?: string): Promise<CompaniesResponse> {
+    const list = await this.usersService.listCompaniesForUser(userId, workspaceId);
     const companyIds = list.companies.map((item) => item.companyId);
 
     const workspaces = await this.prisma.workspace.findMany({
@@ -350,7 +358,7 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCode.AUTH_COMPANY_ACCESS_DENIED);
     }
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const context = await this.usersService.resolveAuthContextByUserId(userId, created.workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -377,7 +385,7 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCode.AUTH_COMPANY_ACCESS_DENIED);
     }
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const context = await this.usersService.resolveAuthContextByUserId(userId, switched.workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -415,13 +423,16 @@ export class AuthService {
     };
   }
 
-  async deleteCompany(userId: string, companyId: string): Promise<LoginResponse> {
+  async deleteCompany(userId: string, companyId: string, workspaceId: string): Promise<LoginResponse> {
     const deleted = await this.usersService.deleteCompany(userId, companyId);
     if (!deleted) {
       throw new UnauthorizedException(ErrorCode.AUTH_COMPANY_ACCESS_DENIED);
     }
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const remaining = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } }, select: { workspaceId: true },
+    });
+    const context = await this.usersService.resolveAuthContextByUserId(userId, remaining?.workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -442,15 +453,15 @@ export class AuthService {
     };
   }
 
-  async createProjectSpace(userId: string, name: string): Promise<LoginResponse> {
+  async createProjectSpace(userId: string, name: string, workspaceId?: string): Promise<LoginResponse> {
     const trimmedName = name.trim();
     if (!trimmedName) {
       throw new BadRequestException(ErrorCode.AUTH_PROJECT_NAME_REQUIRED);
     }
 
-    await this.usersService.createProjectSpace(userId, trimmedName);
+    const created = await this.usersService.createProjectSpace(userId, trimmedName, workspaceId);
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const context = await this.usersService.resolveAuthContextByUserId(userId, created.id);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -472,12 +483,12 @@ export class AuthService {
   }
 
   async switchProjectSpace(userId: string, projectId: string): Promise<LoginResponse> {
-    const switched = await this.usersService.switchActiveProjectSpace(userId, projectId);
+    const switched = await this.workspaceAccess.switchActiveProjectSpace(userId, projectId);
     if (!switched) {
       throw new UnauthorizedException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
     }
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const context = await this.usersService.resolveAuthContextByUserId(userId, switched.workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }
@@ -515,13 +526,16 @@ export class AuthService {
     };
   }
 
-  async deleteProjectSpace(userId: string, projectId: string): Promise<LoginResponse> {
+  async deleteProjectSpace(userId: string, projectId: string, workspaceId: string): Promise<LoginResponse> {
     const deleted = await this.usersService.deleteProjectSpace(userId, projectId);
     if (!deleted) {
       throw new UnauthorizedException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
     }
 
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
+    const remaining = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } }, select: { workspaceId: true },
+    });
+    const context = await this.usersService.resolveAuthContextByUserId(userId, remaining?.workspaceId);
     if (!context) {
       throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
     }

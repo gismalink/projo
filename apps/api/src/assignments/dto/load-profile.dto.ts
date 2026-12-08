@@ -9,7 +9,8 @@ export class AssignmentLoadProfilePointDto {
   date!: string;
 
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  // Existing timeline curves can contain fractional interpolated daily values.
+  @IsNumber()
   @Min(0)
   @Max(100)
   value!: number;

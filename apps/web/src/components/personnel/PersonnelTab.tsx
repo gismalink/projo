@@ -24,6 +24,7 @@ type PersonnelTabProps = {
   roleByName: Map<string, Role>;
   utilizationByEmployee: Record<string, number>;
   monthlyUtilizationByEmployee: Record<string, number[]>;
+  salaryCurrency: Record<string, string>;
   employeeSalaryById: Record<string, number>;
   toggleRoleFilter: (roleName: string) => void;
   clearRoleFilters: () => void;
@@ -49,6 +50,7 @@ export function PersonnelTab(props: PersonnelTabProps) {
     roleByName,
     utilizationByEmployee,
     monthlyUtilizationByEmployee,
+    salaryCurrency,
     employeeSalaryById,
     toggleRoleFilter,
     clearRoleFilters,
@@ -253,7 +255,7 @@ export function PersonnelTab(props: PersonnelTabProps) {
                       ) : null}
                     </span>
                     <span className="salary-line">
-                      {t.salaryPerMonth}: {salaryMonthly !== undefined ? `${salaryMonthly.toFixed(0)} ${t.currencyUSD}` : '—'}
+                      {t.salaryPerMonth}: {salaryMonthly !== undefined ? `${salaryMonthly.toLocaleString()} ${salaryCurrency[employee.id] ?? 'RUB'}` : '—'}
                     </span>
                     <span className="vacation-line">
                       {employeeVacations.length === 0

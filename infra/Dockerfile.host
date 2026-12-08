@@ -18,6 +18,8 @@ RUN npm ci
 
 # --- build layer ---
 FROM deps AS build
+ARG BUILD_VERSION=dev
+ENV BUILD_VERSION=$BUILD_VERSION
 
 COPY . .
 
@@ -40,10 +42,13 @@ RUN npm run build -w @projo/web
 
 # --- api runtime ---
 FROM base AS api-runtime
+ARG BUILD_VERSION=dev
+ENV BUILD_VERSION=$BUILD_VERSION
 WORKDIR /app
 ENV NODE_ENV=production
 
 COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages/shared ./packages/shared
 COPY --from=build /app/apps/api ./apps/api
 COPY --from=build /app/apps/api/prisma ./apps/api/prisma
 COPY infra/entrypoints/api-entrypoint.sh /entrypoint.sh

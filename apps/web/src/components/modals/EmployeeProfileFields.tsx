@@ -2,6 +2,9 @@ import { DepartmentItem } from '../../api/client';
 import { Role } from '../../pages/app-types';
 
 type EmployeeProfileFieldsProps = {
+  salaryCurrency: string;
+  salaryStartDate: string;
+  setSalaryStartDate: (date: string) => void;
   t: Record<string, string>;
   roles: Role[];
   departments: DepartmentItem[];
@@ -35,6 +38,7 @@ export function EmployeeProfileFields({
   grade,
   status,
   salary,
+  salaryStartDate, setSalaryStartDate, salaryCurrency,
   compactMeta = false,
   setFullName,
   setEmail,
@@ -142,11 +146,11 @@ export function EmployeeProfileFields({
         </select>
       </label>
       <label>
-        <span className="field-label optional">{t.salaryPerMonth}</span>
+        <span className="field-label optional">{t.salaryPerMonth} ({salaryCurrency})</span>
         <input
           type="number"
           min={0}
-          step="1"
+          step="0.01"
           placeholder="0"
           value={salary}
           onChange={(event) => setSalary(event.target.value)}
@@ -155,10 +159,11 @@ export function EmployeeProfileFields({
             if (!normalized) return;
             const parsed = Number(normalized);
             if (!Number.isFinite(parsed) || parsed <= 0) return;
-            setSalary(String(Math.round(parsed)));
+            setSalary(String(Number(parsed.toFixed(2))));
           }}
         />
       </label>
+      <label>{t.salaryEffectiveDate}<input type="date" required value={salaryStartDate} onChange={event => setSalaryStartDate(event.target.value)} /></label>
     </>
   );
 }

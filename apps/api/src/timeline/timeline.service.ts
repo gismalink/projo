@@ -39,22 +39,15 @@ export class TimelineService {
     });
 
     return projects.map((project) => {
-      const totalAllocationPercent = project.assignments.reduce((sum, assignment) => {
-        return sum + getAverageAssignmentLoadPercent(assignment);
-      }, 0);
-
-      const totalPlannedHoursPerDay = project.assignments.reduce((sum, assignment) => {
-        if (assignment.plannedHoursPerDay !== null) {
-          return sum + Number(assignment.plannedHoursPerDay);
-        }
-
-        const averageLoadPercent = getAverageAssignmentLoadPercent(assignment);
-
-        return (
-          sum +
-          (Number(assignment.employee.defaultCapacityHoursPerDay) * averageLoadPercent) / 100
-        );
-      }, 0);
+      let totalAllocationPercent = 0;
+      let totalPlannedHoursPerDay = 0;
+      for (const assignment of project.assignments) {
+        const average = getAverageAssignmentLoadPercent(assignment);
+        totalAllocationPercent += average;
+        totalPlannedHoursPerDay += assignment.plannedHoursPerDay !== null
+          ? Number(assignment.plannedHoursPerDay)
+          : Number(assignment.employee.defaultCapacityHoursPerDay) * average / 100;
+      }
 
       return {
         id: project.id,

@@ -9,6 +9,7 @@ export function createAssignmentsHandlers({
   t,
   errorText,
   pushToast,
+  refreshEditedProject,
   refreshData,
 }: HandlerDeps) {
   function handleEditorAssignmentChange(projectId: string, assignmentId: string) {
@@ -167,7 +168,7 @@ export function createAssignmentsHandlers({
           };
         });
 
-        await refreshData(state.token as string, state.selectedYear, projectId);
+        await refreshEditedProject(state.token as string, projectId);
       },
       fallbackMessage: t.uiUpdateAssignmentFailed,
       errorText,

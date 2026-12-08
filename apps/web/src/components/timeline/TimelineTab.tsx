@@ -1,6 +1,6 @@
 import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, GradeItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
-import { createAssignmentLoadPercentResolver, STANDARD_DAY_HOURS } from '../../hooks/app-helpers';
+import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
 import { BenchColumn } from './BenchColumn';
 import { CompanyLoadCard } from './CompanyLoadCard';
 import { ProjectAssignmentsCard } from './ProjectAssignmentsCard';
@@ -866,72 +866,6 @@ export function TimelineTab(props: TimelineTabProps) {
     return result;
   }, [vacations]);
 
-  const projectHourStatsById = useMemo(() => {
-    const result = new Map<string, { actualHours: number; lostHours: number }>();
-
-    const isWeekendByDate = (value: Date) => {
-      const day = value.getUTCDay();
-      return day === 0 || day === 6;
-    };
-
-    for (const [projectId, projectAssignments] of assignmentsByProjectId.entries()) {
-      let actualHours = 0;
-      let lostHours = 0;
-
-      for (const assignment of projectAssignments) {
-        const assignmentStart = toUtcDay(new Date(assignment.assignmentStartDate));
-        const assignmentEnd = toUtcDay(new Date(assignment.assignmentEndDate));
-        if (assignmentEnd < assignmentStart) continue;
-        const resolveLoadPercent = createAssignmentLoadPercentResolver(assignment);
-
-        const fixedDailyHours = assignment.plannedHoursPerDay !== null ? Number(assignment.plannedHoursPerDay) : null;
-        if (fixedDailyHours !== null && (!Number.isFinite(fixedDailyHours) || fixedDailyHours <= 0)) continue;
-
-        const vacations = vacationsByEmployeeId.get(assignment.employeeId) ?? [];
-        const vacationRanges = vacations.map((vacation) => ({
-          start: toUtcDay(new Date(vacation.startDate)),
-          end: toUtcDay(new Date(vacation.endDate)),
-        }));
-
-        let assignmentActualHours = 0;
-        let assignmentPlannedHours = 0;
-        const cursor = new Date(assignmentStart);
-
-        while (cursor <= assignmentEnd) {
-          const isoDate = cursor.toISOString().slice(0, 10);
-          const calendarDay = calendarDayByIso.get(isoDate);
-          const isWorkingDay = calendarDay ? calendarDay.isWorkingDay : !isWeekendByDate(cursor);
-
-          if (isWorkingDay) {
-            const dailyHours =
-              fixedDailyHours !== null ? fixedDailyHours : (STANDARD_DAY_HOURS * resolveLoadPercent(cursor)) / 100;
-            if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
-              cursor.setUTCDate(cursor.getUTCDate() + 1);
-              continue;
-            }
-            assignmentPlannedHours += dailyHours;
-            const onVacation = vacationRanges.some((range) => cursor >= range.start && cursor <= range.end);
-            if (!onVacation) {
-              assignmentActualHours += dailyHours;
-            }
-          }
-
-          cursor.setUTCDate(cursor.getUTCDate() + 1);
-        }
-
-        actualHours += assignmentActualHours;
-        lostHours += Math.max(0, assignmentPlannedHours - assignmentActualHours);
-      }
-
-      result.set(projectId, {
-        actualHours: Number(actualHours.toFixed(2)),
-        lostHours: Number(lostHours.toFixed(2)),
-      });
-    }
-
-    return result;
-  }, [assignmentsByProjectId, calendarDayByIso, toUtcDay, vacationsByEmployeeId]);
-
   const projectErrorsById = useMemo(() => {
     const result = new Map<string, Array<{ key: string; message: string }>>();
     const priorityByKey: Record<string, number> = {
@@ -1215,7 +1149,6 @@ export function TimelineTab(props: TimelineTabProps) {
                       monthBoundaryPercents={projectMonthBoundaryPercents}
                       todayPosition={todayPosition}
                       projectFact={projectFactByProjectId.get(row.id) ?? null}
-                      projectHourStats={projectHourStatsById.get(row.id)}
                       projectErrors={projectErrorsById.get(row.id)}
                       displayTooltipMode={displayTooltipMode}
                       tooltipMode={tooltipMode}

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, ParseIntPipe, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AppRoleValue, Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -11,6 +11,8 @@ import { ProjectsService } from './projects.service';
 type AuthenticatedRequest = {
   user: {
     workspaceId: string;
+    role: AppRoleValue;
+    userId: string;
   };
 };
 
@@ -31,10 +33,16 @@ export class ProjectsController {
     return this.projectsService.findAll(req.user.workspaceId);
   }
 
+  @Get('year/:year/details')
+  @Roles(AppRoleValue.ADMIN, AppRoleValue.EDITOR, AppRoleValue.VIEWER, AppRoleValue.FINANCE)
+  yearDetails(@Req() req: AuthenticatedRequest, @Param('year', ParseIntPipe) year: number) {
+    return this.projectsService.yearDetails(req.user.workspaceId, year, [AppRoleValue.ADMIN, AppRoleValue.FINANCE].includes(req.user.role));
+  }
+
   @Get(':id')
   @Roles(AppRoleValue.ADMIN, AppRoleValue.EDITOR, AppRoleValue.VIEWER, AppRoleValue.FINANCE)
   findOne(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.projectsService.findOne(req.user.workspaceId, id);
+    return this.projectsService.findOne(req.user.workspaceId, id, [AppRoleValue.ADMIN, AppRoleValue.FINANCE].includes(req.user.role));
   }
 
   @Get(':id/members')
@@ -58,7 +66,7 @@ export class ProjectsController {
   @Patch(':id')
   @Roles(AppRoleValue.ADMIN, AppRoleValue.EDITOR)
   update(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() dto: UpdateProjectDto) {
-    return this.projectsService.update(req.user.workspaceId, id, dto);
+    return this.projectsService.update(req.user.workspaceId, id, dto, req.user.userId);
   }
 
   @Post(':id/copy')

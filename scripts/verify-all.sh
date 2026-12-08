@@ -4,6 +4,8 @@ set -euo pipefail
 echo "[verify] generate API Prisma client"
 npm run prisma:generate -w @projo/api
 
+npm run build -w @projo/shared
+
 echo "[verify] internal SSO routing"
 npm run test:sso-routing
 

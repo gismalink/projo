@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction } from 'react';
+import { Dispatch, SetStateAction, useState, lazy, Suspense } from 'react';
 import { AdminOverviewResponse, api, GradeItem } from '../../api/client';
 import { DEFAULT_EMPLOYEE_STATUS, DEFAULT_VACATION_TYPE } from '../../constants/app.constants';
 import { DEFAULT_DATE_INPUTS } from '../../constants/seed-defaults.constants';
@@ -14,6 +14,10 @@ import { InstructionTab } from '../InstructionTab';
 import { PersonnelTab } from '../personnel/PersonnelTab';
 import { RolesTab } from '../roles/RolesTab';
 import { TimelineTab } from '../timeline/TimelineTab';
+
+const ResourcePanel = lazy(async () => ({
+  default: (await import('../resource-plan/ResourcePanel')).ResourcePanel,
+}));
 
 type CompanyTabsContentProps = {
   app: ReturnType<typeof useAppData>;
@@ -50,6 +54,7 @@ export function CompanyTabsContent({
   isAdminOverviewLoading,
   handleCreateDefaultGrades,
 }: CompanyTabsContentProps) {
+  const [resources,setResources]=useState(false);
   return (
     <>
       {canUseCompanyAdminTabs && app.activeTab === 'personnel' ? (
@@ -65,11 +70,13 @@ export function CompanyTabsContent({
           roleByName={app.roleByName}
           utilizationByEmployee={app.utilizationByEmployee}
           monthlyUtilizationByEmployee={app.monthlyUtilizationByEmployee}
+          salaryCurrency={app.salaryCurrency}
           employeeSalaryById={app.employeeSalaryById}
           toggleRoleFilter={app.toggleRoleFilter}
           clearRoleFilters={() => app.setSelectedRoleFilters([])}
           openEmployeeModal={(employee) => {
             const foundRole = app.roles.find((role) => role.name === employee.role?.name);
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId(employee.id);
             app.setEmployeeFullName(employee.fullName);
             app.setEmployeeEmail(employee.email ?? '');
@@ -88,6 +95,7 @@ export function CompanyTabsContent({
           }}
           deleteEmployee={(employeeId) => app.handleDeleteEmployee(employeeId)}
           openEmployeeCreateModal={() => {
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId('');
             app.setEmployeeFullName('');
             app.setEmployeeEmail('');
@@ -117,6 +125,9 @@ export function CompanyTabsContent({
           employeeDepartmentId={app.employeeDepartmentId}
           employeeGrade={app.employeeGrade}
           employeeStatus={app.employeeStatus}
+          salaryCurrency={app.salaryCurrency[app.editEmployeeId] ?? 'RUB'}
+          salaryStartDate={app.salaryStartDate}
+          setSalaryStartDate={app.setSalaryStartDate}
           employeeSalary={app.employeeSalary}
           gradeOptions={gradeOptions}
           onClose={() => app.setIsEmployeeCreateModalOpen(false)}
@@ -228,7 +239,21 @@ export function CompanyTabsContent({
         <AdminUsersTable t={t} adminOverview={adminOverview} isLoading={isAdminOverviewLoading} />
       ) : null}
 
-      {app.activeTab === 'timeline' ? (
+      {app.activeTab === 'timeline' && app.token && (
+        <nav className="resource-navigation" aria-label="Представление плана">
+          <button type="button" aria-pressed={!resources} onClick={()=>{
+            setResources(false);
+            if(resources && app.token)void app.refreshData(app.token,app.selectedYear).catch(e=>app.pushToast(e.message));
+          }}>Таймлайн</button>
+          <button type="button" aria-pressed={resources} onClick={()=>setResources(true)}>Ресурсный план</button>
+        </nav>
+      )}
+      {app.activeTab === 'timeline' && resources && app.token && (
+        <Suspense fallback={<p>Загрузка ресурсного плана…</p>}>
+          <ResourcePanel key={app.token} token={app.token} initialYear={app.selectedYear} />
+        </Suspense>
+      )}
+      {app.activeTab === 'timeline' && !resources ? (
         <TimelineTab
           t={t}
           locale={locale}
@@ -340,14 +365,19 @@ export function CompanyTabsContent({
           employeeDepartmentId={app.employeeDepartmentId}
           employeeGrade={app.employeeGrade}
           employeeStatus={app.employeeStatus}
+          salaryCurrency={app.salaryCurrency[app.editEmployeeId] ?? 'RUB'}
+          salaryStartDate={app.salaryStartDate}
+          setSalaryStartDate={app.setSalaryStartDate}
           employeeSalary={app.employeeSalary}
           selectedYear={app.selectedYear}
           gradeOptions={gradeOptions}
           onClose={() => {
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId('');
             app.setIsEmployeeModalOpen(false);
           }}
           vacations={app.vacations.filter((vacation) => vacation.employeeId === app.editEmployeeId)}
+          onSaveSalary={app.handleSaveSalary}
           onProfileAutoSave={app.handleAutoSaveEmployeeProfile}
           onCreateVacation={app.handleCreateVacationFromEmployeeModal}
           onUpdateVacation={app.handleUpdateVacationFromEmployeeModal}

@@ -1,10 +1,10 @@
-import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { ErrorCode } from '../common/error-codes';
 import { getAverageAssignmentLoadPercent, startOfUtcDay } from '../common/load-profile.utils';
 import { PrismaService } from '../common/prisma.service';
-import { UsersService } from '../users/users.service';
+import { createHash } from 'node:crypto';
 
 type ImportIssue = {
   sheet: string;
@@ -135,7 +135,7 @@ const IMPORT_ROLE_NAME = 'IMPORTED_MEMBER';
 export class ImportsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly usersService: UsersService,
+
   ) {}
 
   private collapseWhitespace(value: string) {
@@ -984,42 +984,32 @@ export class ImportsService {
     };
   }
 
-  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport): Promise<ApplyResponse> {
+  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport, targetId?: string, requestIdentity?: string): Promise<ApplyResponse> {
     if (parsed.errors.length > 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
     }
 
-    const companyName = this.buildTimestampedName(COMPANY_IMPORT_PREFIX);
-    const workspaceName = this.buildTimestampedName(WORKSPACE_IMPORT_PREFIX);
-
-    const company = await this.usersService.createCompany(userId, companyName);
-    if (!company) {
-      throw new BadRequestException(ErrorCode.AUTH_COMPANY_ACCESS_DENIED);
-    }
-
-    await this.usersService.createProjectSpace(userId, workspaceName);
-
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
-    if (!context) {
-      throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
-    }
-
-    const workspace = await this.prisma.workspace.findUnique({
-      where: { id: context.workspaceId },
-      select: {
-        id: true,
-        name: true,
-        companyId: true,
-      },
-    });
-
-    if (!workspace || !workspace.companyId) {
-      throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
-    }
-
-    const created = await this.prisma.$transaction(async (tx) => {
-      const companyId = workspace.companyId as string;
-
+    const key = createHash('sha256').update(JSON.stringify([userId, targetId ?? null, requestIdentity ?? parsed.assignments])).digest('hex');
+    return this.prisma.$transaction(async tx => {
+      // Serialize retries and concurrent merges into the same plan.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${targetId ?? key}, 0))`;
+      const target = targetId ? await tx.workspace.findFirst({
+        where: { id: targetId, members: { some: { userId, role: AppRole.ADMIN } } },
+        include: { company: true },
+      }) : null;
+      if (targetId && !target?.company) throw new ForbiddenException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
+      const prior = await tx.importReceipt.findUnique({ where: { key } });
+      if (prior) return prior.result as unknown as ApplyResponse;
+      const company = target?.company ?? await tx.company.create({
+        data: { ownerUserId: userId, name: this.buildTimestampedName(COMPANY_IMPORT_PREFIX) },
+      });
+      const companyId = company.id;
+      const workspace = target ?? await tx.workspace.create({
+        data: {
+          name: this.buildTimestampedName(WORKSPACE_IMPORT_PREFIX), ownerUserId: userId, companyId,
+          members: { create: { userId, role: AppRole.ADMIN } },
+        },
+      });
       const role =
         (await tx.role.findFirst({
           where: {
@@ -1038,9 +1028,15 @@ export class ImportsService {
           select: { id: true },
         }));
 
+      const existingEmployees = target ? await tx.employee.findMany({
+        where: { workspace: { companyId } }, select: { id: true, fullName: true },
+      }) : [];
       const employeeIdByName = new Map<string, string>();
       for (const employeeName of parsed.employees) {
-        const createdEmployee = await tx.employee.create({
+        if (employeeIdByName.has(this.normalizeName(employeeName))) continue;
+        const matches = existingEmployees.filter(e => this.normalizeName(e.fullName) === this.normalizeName(employeeName));
+        if (matches.length > 1) throw new BadRequestException('Ambiguous employee: ' + employeeName);
+        const createdEmployee = matches[0] ?? await tx.employee.create({
           data: {
             workspaceId: workspace.id,
             fullName: employeeName,
@@ -1060,7 +1056,10 @@ export class ImportsService {
       }
 
       const projectIdByName = new Map<string, string>();
-      const usedCodes = new Set<string>();
+      const existingProjects = target ? await tx.project.findMany({
+        where: { workspaceId: workspace.id }, select: { id: true, code: true, name: true, startDate: true, endDate: true },
+      }) : [];
+      const usedCodes = new Set(existingProjects.map(project => project.code));
       for (const [projectNameKey, projectAssignments] of assignmentsByProject.entries()) {
         const projectName = projectAssignments[0]?.projectName ?? 'Imported project';
 
@@ -1073,6 +1072,17 @@ export class ImportsService {
         const projectStart = starts.length > 0 ? startOfUtcDay(new Date(Math.min(...starts))) : startOfUtcDay(new Date());
         const projectEnd = ends.length > 0 ? startOfUtcDay(new Date(Math.max(...ends))) : startOfUtcDay(new Date());
 
+        const matches = existingProjects.filter(p => this.normalizeName(p.name) === projectNameKey);
+        if (matches.length > 1) throw new BadRequestException('Ambiguous project: ' + projectName);
+        if (matches.length) {
+          const existing = matches[0];
+          await tx.project.update({ where: { id: existing.id }, data: {
+            startDate: projectStart < existing.startDate ? projectStart : existing.startDate,
+            endDate: projectEnd > existing.endDate ? projectEnd : existing.endDate,
+          } });
+          projectIdByName.set(projectNameKey, existing.id);
+          continue;
+        }
         const baseCode = this.slugProjectCode(projectName);
         let code = baseCode;
         let suffix = 1;
@@ -1103,7 +1113,7 @@ export class ImportsService {
         const projectId = projectIdByName.get(this.normalizeName(assignment.projectName));
         const employeeId = employeeIdByName.get(this.normalizeName(assignment.employeeName));
         if (!projectId || !employeeId) {
-          continue;
+          throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
         }
 
         const curve = this.buildAssignmentCurve(assignment.monthValues);
@@ -1122,43 +1132,30 @@ export class ImportsService {
           },
         });
 
-        await tx.projectAssignment.create({
-          data: {
-            projectId,
-            employeeId,
-            assignmentStartDate: curve.assignmentStartDate,
-            assignmentEndDate: curve.assignmentEndDate,
-            allocationPercent: curve.allocationPercent,
-            loadProfile: curve.loadProfile as unknown as Prisma.InputJsonValue,
-          },
+        const existing = await tx.projectAssignment.findUnique({ where: { projectId_employeeId: { projectId, employeeId } } });
+        if (existing && (existing.assignmentStartDate < curve.assignmentStartDate || existing.assignmentEndDate > curve.assignmentEndDate)) {
+          throw new BadRequestException('Import would replace an assignment outside the selected period: ' + assignment.employeeName);
+        }
+        const values = {
+          assignmentStartDate: curve.assignmentStartDate, assignmentEndDate: curve.assignmentEndDate,
+          allocationPercent: curve.allocationPercent, loadProfile: curve.loadProfile as unknown as Prisma.InputJsonValue,
+        };
+        await tx.projectAssignment.upsert({
+          where: { projectId_employeeId: { projectId, employeeId } },
+          create: { projectId, employeeId, ...values }, update: values,
         });
         createdAssignments += 1;
       }
 
-      return {
-        projectsCount: projectIdByName.size,
-        employeesCount: employeeIdByName.size,
-        assignmentsCount: createdAssignments,
+      const result: ApplyResponse = {
+        company: { id: companyId, name: company.name },
+        workspace: { id: workspace.id, name: workspace.name },
+        counts: { projects: projectIdByName.size, employees: employeeIdByName.size, assignments: createdAssignments },
+        monthRange: parsed.monthRange, warnings: parsed.warnings,
       };
-    });
-
-    return {
-      company: {
-        id: company.id,
-        name: company.name,
-      },
-      workspace: {
-        id: workspace.id,
-        name: workspace.name,
-      },
-      counts: {
-        projects: created.projectsCount,
-        employees: created.employeesCount,
-        assignments: created.assignmentsCount,
-      },
-      monthRange: parsed.monthRange,
-      warnings: parsed.warnings,
-    };
+      await tx.importReceipt.create({ data: { key, workspaceId: workspace.id, result: result as unknown as Prisma.InputJsonValue } });
+      return result;
+    }, { timeout: 120_000 });
   }
 
   private async parseCompanyWorkbook(fileBuffer: Buffer, requestedSheetName?: string): Promise<ParsedImport> {
@@ -1493,6 +1490,7 @@ export class ImportsService {
     message: string,
     requestedSheetName?: string,
     fileBuffer?: Buffer,
+    targetId?: string,
   ): Promise<AiNormalizeApplyResponse> {
     const { provider, model, sheetName, assignments, attempts, rawAttempts } = await this.requestAiNormalizedAssignments(
       message,
@@ -1501,7 +1499,8 @@ export class ImportsService {
     );
 
     const parsed = this.convertAiAssignmentsToParsedImport(assignments);
-    const apply = await this.applyParsedCompanyImport(userId, parsed);
+    const requestIdentity = createHash('sha256').update(JSON.stringify([message, requestedSheetName])).update(fileBuffer ?? Buffer.alloc(0)).digest('hex');
+    const apply = await this.applyParsedCompanyImport(userId, parsed, targetId, requestIdentity);
 
     return {
       provider,
@@ -1520,8 +1519,8 @@ export class ImportsService {
     return this.buildPreviewResponse(parsed);
   }
 
-  async applyCompanyXlsx(userId: string, fileBuffer: Buffer, requestedSheetName?: string): Promise<ApplyResponse> {
+  async applyCompanyXlsx(userId: string, fileBuffer: Buffer, requestedSheetName?: string, targetId?: string): Promise<ApplyResponse> {
     const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-    return this.applyParsedCompanyImport(userId, parsed);
+    return this.applyParsedCompanyImport(userId, parsed, targetId);
   }
 }

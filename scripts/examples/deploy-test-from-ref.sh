@@ -22,10 +22,16 @@ cd "$REPO_DIR"
 
 echo "[deploy-test] repo: $REPO_DIR"
 echo "[deploy-test] fetch ref: $GIT_REF"
+if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+  echo "Deployment requires a clean working tree" >&2
+  exit 1
+fi
 git fetch --all --tags --prune
 
-RESOLVED_SHA="$(git rev-parse "$GIT_REF")"
+RESOLVED_SHA="$(git rev-parse --verify "${GIT_REF}^{commit}")"
 echo "[deploy-test] resolved sha: $RESOLVED_SHA"
+
+export BUILD_VERSION="$RESOLVED_SHA"
 
 git checkout --detach "$RESOLVED_SHA"
 
@@ -61,7 +67,8 @@ docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --force-recreate 
 
 echo "[deploy-test] wait api health"
 for i in {1..180}; do
-  if curl -fsS https://test.projo.gismalink.art/api/health >/dev/null; then
+  if curl -fsS --max-time 5 https://test.projo.gismalink.art/api/health/ready | jq -e --arg sha "$BUILD_VERSION" '.status == "ok" and .version == $sha' >/dev/null &&
+     curl -fsS --max-time 5 https://test.projo.gismalink.art/version.json | jq -e --arg sha "$BUILD_VERSION" '.version == $sha' >/dev/null; then
     echo "[deploy-test] api health ok"
     break
   fi

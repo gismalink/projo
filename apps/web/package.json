@@ -7,12 +7,17 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint . --ext .js,.mjs,.cjs,.jsx --no-error-on-unmatched-pattern",
-    "test": "echo \"No tests yet\""
+    "lint": "eslint src",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "predev": "npm run build -w @projo/shared",
+    "prebuild": "npm run build -w @projo/shared",
+    "pretest": "npm run build -w @projo/shared",
+    "pretypecheck": "npm run build -w @projo/shared"
   },
   "dependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@projo/shared": "0.1.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

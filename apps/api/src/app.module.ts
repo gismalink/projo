@@ -1,3 +1,6 @@
+import { ResourcePlanController } from './resource-plan/resource-plan.controller';
+import { ResourcePlanService } from './resource-plan/resource-plan.service';
+import { ResourceWorkbookService } from './resource-plan/workbook.service';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
@@ -61,7 +64,8 @@ import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
     HealthModule,
     DemoModule,
   ],
-  providers: [
+  controllers: [ResourcePlanController],
+  providers: [ResourcePlanService, ResourceWorkbookService,
     {
       provide: APP_GUARD,
       useClass: AppThrottlerGuard,

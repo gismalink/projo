@@ -16,7 +16,9 @@ export async function runWithErrorToast<T>({
   try {
     return await operation();
   } catch (error) {
-    pushToast(resolveErrorMessage(error, fallbackMessage, errorText));
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      pushToast(resolveErrorMessage(error, fallbackMessage, errorText));
+    }
     return undefined;
   }
 }
@@ -38,7 +40,9 @@ export async function runWithErrorToastVoid({
     await operation();
     return true;
   } catch (error) {
-    pushToast(resolveErrorMessage(error, fallbackMessage, errorText));
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      pushToast(resolveErrorMessage(error, fallbackMessage, errorText));
+    }
     return false;
   }
 }

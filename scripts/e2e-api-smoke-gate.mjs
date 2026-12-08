@@ -68,8 +68,8 @@ run.on('close', (code, signal) => {
     process.exit(code ?? 1);
   }
 
-  if (tests < minTests) {
-    console.error(`[e2e-gate] expected at least ${minTests} tests, got ${tests}`);
+  if (passed < minTests) {
+    console.error(`[e2e-gate] expected at least ${minTests} passing tests, got ${passed}`);
     process.exit(1);
   }
 

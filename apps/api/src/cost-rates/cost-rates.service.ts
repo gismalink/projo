@@ -51,7 +51,8 @@ export class CostRatesService {
       if (!employee) throw new NotFoundException(ErrorCode.EMPLOYEE_NOT_FOUND);
     }
     if (dto.roleId) {
-      const role = await this.prisma.role.findUnique({ where: { id: dto.roleId }, select: { id: true } });
+      const scope = await this.getWorkspaceScope(workspaceId);
+      const role = await this.prisma.role.findFirst({ where: { id: dto.roleId, companyId: scope.companyId }, select: { id: true } });
       if (!role) throw new NotFoundException(ErrorCode.ROLE_NOT_FOUND);
     }
   }
@@ -63,12 +64,31 @@ export class CostRatesService {
     this.ensureDateRange(validFrom, validTo);
     await this.ensureTargetsExist(workspaceId, dto);
 
+    if (dto.amountPerMonth === undefined && dto.amountPerHour <= 0) throw new BadRequestException('Hourly rate must be positive');
+    if (dto.amountPerMonth !== undefined) {
+      if (!dto.employeeId || dto.roleId) throw new BadRequestException(ErrorCode.COST_RATE_SCOPE_REQUIRED);
+      validFrom.setUTCHours(0, 0, 0, 0);
+      const data = {
+        workspaceId, employeeId: dto.employeeId, amountPerMonth: dto.amountPerMonth,
+        amountPerHour: dto.amountPerHour, currency: dto.currency ?? 'RUB', validFrom, validTo,
+      };
+      return this.prisma.$transaction(async tx => {
+        await tx.costRate.createMany({ data: [data], skipDuplicates: true });
+        const row = await tx.costRate.findFirstOrThrow({
+          where: { workspaceId, employeeId: dto.employeeId, validFrom, amountPerMonth: { not: null } },
+          select: { id: true },
+        });
+        return tx.costRate.update({ where: { id: row.id }, data });
+      });
+    }
+
     return this.prisma.costRate.create({
       data: {
         workspaceId,
         employeeId: dto.employeeId,
         roleId: dto.roleId,
         amountPerHour: dto.amountPerHour,
+        amountPerMonth: dto.amountPerMonth,
         currency: dto.currency ?? 'USD',
         validFrom,
         validTo,
@@ -109,10 +129,16 @@ export class CostRatesService {
       employeeId: dto.employeeId ?? existing.employeeId ?? undefined,
       roleId: dto.roleId ?? existing.roleId ?? undefined,
     };
+    const monthly = dto.amountPerMonth ?? existing.amountPerMonth;
+    if (monthly != null && (!next.employeeId || next.roleId)) throw new BadRequestException(ErrorCode.COST_RATE_SCOPE_REQUIRED);
+    if (monthly == null && (dto.amountPerHour ?? Number(existing.amountPerHour)) <= 0) {
+      throw new BadRequestException('Hourly rate must be positive');
+    }
     this.ensureScope(next);
     await this.ensureTargetsExist(workspaceId, next);
 
     const nextValidFrom = dto.validFrom ? new Date(dto.validFrom) : existing.validFrom;
+    if (monthly != null) nextValidFrom.setUTCHours(0, 0, 0, 0);
     const nextValidTo =
       dto.validTo !== undefined ? (dto.validTo ? new Date(dto.validTo) : undefined) : (existing.validTo ?? undefined);
     this.ensureDateRange(nextValidFrom, nextValidTo);
@@ -123,8 +149,9 @@ export class CostRatesService {
         employeeId: dto.employeeId,
         roleId: dto.roleId,
         amountPerHour: dto.amountPerHour,
+        amountPerMonth: dto.amountPerMonth,
         currency: dto.currency,
-        validFrom: dto.validFrom ? new Date(dto.validFrom) : undefined,
+        validFrom: nextValidFrom,
         validTo: dto.validTo !== undefined ? (dto.validTo ? new Date(dto.validTo) : null) : undefined,
       },
       include: {
