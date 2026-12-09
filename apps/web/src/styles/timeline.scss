@@ -1203,8 +1203,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-track.column-track {
-  container-type: inline-size;
-  margin-top: 21px;
   background: rgba(120, 120, 128, 0.05);
   box-shadow: inset 0 -1px var(--ios-border);
 
@@ -1225,11 +1223,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .assignment-columns {
   left: 0;
   right: 0;
-  --indicator-size: 24px;
-}
-
-.assignment-columns[data-step="7"] {
-  --indicator-size: clamp(16px, 1.9cqw, 24px);
 }
 
 .assignment-column,
@@ -1275,6 +1268,10 @@ button.assignment-column-add {
 }
 
 .assignment-column {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
   cursor: ns-resize;
   touch-action: none;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1285,7 +1282,7 @@ button.assignment-column-add {
     touch-action: auto;
   }
 
-  &:hover, &:focus-visible {
+  &:hover, &:focus-visible, &[data-active="true"] {
     color: var(--ios-accent);
     background-color: rgba(10, 132, 255, 0.12);
   }
@@ -1295,61 +1292,38 @@ button.assignment-column-add {
   position: absolute;
   inset: auto min(1px, 12%) 0;
   min-height: 2px;
-  background: color-mix(in srgb, currentColor 55%, transparent);
+  // Even a black role color leaves enough contrast for the centered text.
+  background: color-mix(in srgb, currentColor 52%, white);
   border-top: 2px solid currentColor;
   border-radius: 2px 2px 0 0;
   pointer-events: none;
 }
 
 .assignment-column-value {
-  position: absolute;
-  left: 50%;
-  bottom: var(--lane, var(--load));
-  width: var(--indicator-size);
-  height: var(--indicator-size);
-  transform: translateX(-50%);
+  position: relative;
+  color: #000;
+  font-size: clamp(8px, 45cqw, 12px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   user-select: none;
-  touch-action: none;
+  pointer-events: none;
+  // Outline the digits where the top edge of the fill crosses the label.
+  -webkit-text-stroke: 2px #fff;
+  paint-order: stroke fill;
+}
 
-  svg {
-    display: block;
-    width: 100%;
-    height: 100%;
+@container (width < 18px) {
+  .assignment-column-value {
+    writing-mode: vertical-rl;
+    font-size: min(100cqw, 10px);
+    -webkit-text-stroke-width: 1px;
   }
 }
 
-.assignment-column:is(:hover, :focus-visible, [data-active="true"]) {
-  z-index: 3;
-
-  .assignment-column-value svg {
-    transform: scale(1.12);
-  }
-
-  circle { stroke: var(--ios-accent); }
-}
-
-// Keep weekly values legible when the timeline is narrower than 53 circles.
-@container (width < 840px) {
-  .assignment-columns[data-step="7"] {
-    .assignment-column::before {
-      content: '';
-      position: absolute;
-      inset: -20px 0 0;
-    }
-
-    .assignment-column-value { pointer-events: none; }
-    .assignment-column:not([data-active="true"]) { --lane: 100%; }
-    .assignment-column:nth-child(even):not([data-active="true"]) { --lane: 38%; }
-  }
-}
-
-@container (width < 420px) {
-  .assignment-columns[data-step="7"] {
-    --indicator-size: 13px;
-
-    .assignment-column:nth-child(3n+1):not([data-active="true"]) { --lane: 125%; }
-    .assignment-column:nth-child(3n+2):not([data-active="true"]) { --lane: 75%; }
-    .assignment-column:nth-child(3n):not([data-active="true"]) { --lane: 25%; }
+@container (width < 7px) {
+  .assignment-column-value {
+    transform: scaleY(1.5);
   }
 }
 

@@ -1,4 +1,4 @@
-import { type CSSProperties, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { clampPercent } from '@projo/shared';
 import type { AssignmentItem, AssignmentLoadChange } from '../../api/client';
 import { changeColumn, draggedPercent, loadColumns, newColumnValue, type LoadColumn } from './load-columns';
@@ -51,7 +51,7 @@ export function AssignmentColumns({
   }
 
   return (
-    <div className="assignment-columns" data-step={step} style={{ color }}>
+    <div className="assignment-columns" style={{ color }}>
       {columns.map((column, index) => {
         const { start, end } = column;
         const value = preview?.start === start ? preview.value : column.value;
@@ -137,17 +137,8 @@ export function AssignmentColumns({
             }}
           >
             <span className="assignment-column-fill" style={{ height: value + '%' }} />
-            <span
-              className="assignment-column-value"
-              style={{ '--load': value + '%' } as CSSProperties}
-              aria-hidden
-            >
-              <svg className="assignment-curve-value-indicator" viewBox="-12 -12 24 24">
-                <circle r="11" />
-                <text textAnchor="middle" dominantBaseline="middle">
-                  {Math.round(value)}
-                </text>
-              </svg>
+            <span className="assignment-column-value" aria-hidden>
+              {Math.round(value)}
             </span>
           </div>
         );
