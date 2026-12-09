@@ -1,3 +1,4 @@
+import type { AssignmentLoadChange } from '../../api/client';
 import { yearRangeStyle } from './year-range';
 import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, GradeItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
@@ -59,13 +60,10 @@ type TimelineTabProps = {
     nextStartIso: string,
     nextEndIso: string,
   ) => Promise<void>;
-  onUpdateAssignmentCurve: (
+  onUpdateAssignmentLoad: (
     projectId: string,
     assignmentId: string,
-    loadProfile: {
-      mode: 'curve';
-      points: Array<{ date: string; value: number }>;
-    },
+    change: AssignmentLoadChange,
   ) => Promise<boolean>;
   onMoveProject: (projectId: string, direction: 'up' | 'down') => void;
   onAdjustProjectPlan: (
@@ -114,7 +112,7 @@ export function TimelineTab(props: TimelineTabProps) {
     onYearChange,
     onDeleteAssignment,
     onAdjustAssignmentPlan,
-    onUpdateAssignmentCurve,
+    onUpdateAssignmentLoad,
     onMoveProject,
     onAdjustProjectPlan,
     isoToInputDate,
@@ -125,6 +123,12 @@ export function TimelineTab(props: TimelineTabProps) {
     const saved = Number(window.localStorage.getItem(TIMELINE_DRAG_STEP_STORAGE_KEY));
     return saved === 1 || saved === 7 || saved === 30 ? saved : 7;
   });
+  const [useColumns, setUseColumns] = useState(() => localStorage.getItem('timeline.loadEditor') === 'columns');
+  const columnStep = useColumns && dragStepDays !== 1 ? dragStepDays : null;
+  const selectEditor = (columns: boolean) => {
+    localStorage.setItem('timeline.loadEditor', columns ? 'columns' : 'curve');
+    setUseColumns(columns);
+  };
   const [assignmentDragState, setAssignmentDragState] = useState<{
     projectId: string;
     assignmentId: string;
@@ -1011,6 +1015,8 @@ export function TimelineTab(props: TimelineTabProps) {
           onOpenProjectModal={onOpenProjectModal}
           onYearChange={onYearChange}
           onDragStepDaysChange={setDragStepDays}
+          columns={columnStep !== null}
+          onSelectEditor={selectEditor}
           canSeedDemoWorkspace={canSeedDemoWorkspace}
           onSeedDemoWorkspace={onSeedDemoWorkspace}
         />
@@ -1151,6 +1157,9 @@ export function TimelineTab(props: TimelineTabProps) {
                         <ProjectAssignmentsCard
                           t={t}
                           detail={detail}
+                          selectedYear={selectedYear}
+                          columnStep={columnStep}
+                          editable={canManageTimeline}
                           dayStep={dayStep}
                           calendarSegments={calendarSegments}
                           calendarDayByIso={calendarDayByIso}
@@ -1160,7 +1169,7 @@ export function TimelineTab(props: TimelineTabProps) {
                           employeeRoleLabelById={employeeRoleLabelById}
                           employeeGradeColorByName={gradeColorByName}
                           onDeleteAssignment={onDeleteAssignment}
-                          onUpdateAssignmentCurve={onUpdateAssignmentCurve}
+                          onUpdateAssignmentLoad={onUpdateAssignmentLoad}
                           assignmentDragState={assignmentDragState}
                           resolveAssignmentDragDates={resolveAssignmentDragDates}
                           pendingAssignmentPreview={pendingAssignmentPreview}

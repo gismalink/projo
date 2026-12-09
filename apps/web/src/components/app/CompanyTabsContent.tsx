@@ -288,8 +288,8 @@ export function CompanyTabsContent({
           onYearChange={app.handleYearChange}
           onDeleteAssignment={app.handleDeleteAssignment}
           onAdjustAssignmentPlan={app.handleAdjustAssignmentPlan}
-          onUpdateAssignmentCurve={async (projectId, assignmentId, loadProfile) => {
-            return (await app.handleUpdateAssignmentCurve(projectId, assignmentId, loadProfile)) ?? false;
+          onUpdateAssignmentLoad={async (projectId, assignmentId, change) => {
+            return (await app.handleUpdateAssignmentLoad(projectId, assignmentId, change)) ?? false;
           }}
           onMoveProject={app.handleMoveProject}
           onAdjustProjectPlan={app.handleAdjustProjectPlan}

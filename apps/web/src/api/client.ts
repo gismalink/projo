@@ -380,6 +380,10 @@ export type CreateAssignmentPayload = {
   };
 };
 
+export type AssignmentLoadChange =
+  | { loadProfile: { mode: 'curve'; points: Array<{ date: string; value: number }> } }
+  | { loadProfile: { mode: 'flat' }; allocationPercent: number };
+
 export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload>;
 
 export type CostRateItem = {

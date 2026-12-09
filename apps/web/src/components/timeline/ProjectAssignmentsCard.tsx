@@ -1,3 +1,5 @@
+import { AssignmentColumns } from './AssignmentColumns';
+import type { AssignmentLoadChange } from '../../api/client';
 import { MouseEvent as ReactMouseEvent, MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDayItem, ProjectDetail } from '../../api/client';
 import { createAssignmentLoadPercentResolver, STANDARD_DAY_HOURS } from '../../hooks/app-helpers';
@@ -31,6 +33,9 @@ type HoverAssignmentDragMode = {
 type ProjectAssignmentsCardProps = {
   t: Record<string, string>;
   detail: ProjectDetail;
+  selectedYear: number;
+  columnStep: 7 | 30 | null;
+  editable: boolean;
   dayStep: string;
   calendarSegments: Array<{ key: string; left: string; width: string; kind: 'weekend' | 'holiday' }>;
   calendarDayByIso: Map<string, CalendarDayItem>;
@@ -40,13 +45,10 @@ type ProjectAssignmentsCardProps = {
   employeeRoleLabelById: Map<string, string>;
   employeeGradeColorByName: Map<string, string>;
   onDeleteAssignment: (projectId: string, assignmentId: string) => Promise<void>;
-  onUpdateAssignmentCurve: (
+  onUpdateAssignmentLoad: (
     projectId: string,
     assignmentId: string,
-    loadProfile: {
-      mode: 'curve';
-      points: Array<{ date: string; value: number }>;
-    },
+    change: AssignmentLoadChange,
   ) => Promise<boolean>;
   assignmentDragState: AssignmentDragState | null;
   resolveAssignmentDragDates: (state: AssignmentDragState) => { nextStart: Date; nextEnd: Date };
@@ -89,6 +91,9 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
   const {
     t,
     detail,
+    selectedYear,
+    columnStep,
+    editable,
     dayStep,
     calendarSegments,
     calendarDayByIso,
@@ -98,7 +103,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     employeeRoleLabelById,
     employeeGradeColorByName,
     onDeleteAssignment,
-    onUpdateAssignmentCurve,
+    onUpdateAssignmentLoad,
     assignmentDragState,
     resolveAssignmentDragDates,
     pendingAssignmentPreview,
@@ -154,9 +159,9 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     savingCurveByAssignmentIdRef.current[assignmentId] = true;
 
     const payload = convertCurvePointsToLoadProfile(draft, sourceStartIso, sourceEndIso);
-    void onUpdateAssignmentCurve(projectId, assignmentId, payload)
-      .then((saved) => {
-        if (!saved || !clearDraftAfterSave) return;
+    void onUpdateAssignmentLoad(projectId, assignmentId, { loadProfile: payload })
+      .then(() => {
+        if (!clearDraftAfterSave) return;
         setCurveDraftByAssignmentId((prev) => {
           if (!prev[assignmentId]) return prev;
           const next = { ...prev };
@@ -517,7 +522,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [onUpdateAssignmentCurve]);
+  }, [onUpdateAssignmentLoad]);
 
   const actualHoursByAssignmentId = useMemo(() => {
     const result = new Map<string, { actualHours: number; lostHours: number }>();
@@ -667,7 +672,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     <Icon name="x" />
                 </span>
               </div>
-              <div className="assignment-track">
+              <div className={columnStep ? "assignment-track column-track" : "assignment-track"}>
                 {calendarSegments.map((segment) => (
                   <span
                     key={`${assignment.id}-segment-${segment.key}`}
@@ -677,7 +682,26 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                 ))}
                 <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
                 {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-                {(() => {
+                {columnStep ? (
+                  <AssignmentColumns
+                    key={selectedYear + '-' + columnStep}
+                    source={assignment}
+                    year={selectedYear}
+                    step={columnStep}
+                    color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
+                    editable={editable}
+                    formatDate={formatTooltipDate}
+                    save={async change => {
+                      if (savingCurveByAssignmentIdRef.current[assignment.id]) return false;
+                      savingCurveByAssignmentIdRef.current[assignment.id] = true;
+                      try {
+                        return await onUpdateAssignmentLoad(detail.id, assignment.id, change);
+                      } finally {
+                        delete savingCurveByAssignmentIdRef.current[assignment.id];
+                      }
+                    }}
+                  />
+                ) : (() => {
                   const dragPreview =
                     assignmentDragState && assignmentDragState.assignmentId === assignment.id
                       ? resolveAssignmentDragDates(assignmentDragState)
@@ -768,6 +792,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                             onMouseDown={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
+                              if (!editable || savingCurveByAssignmentIdRef.current[assignment.id]) return;
                               const rect = (event.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
                               const startValue = clampPercent(point.value);
                               dragStateRef.current = {

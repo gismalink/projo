@@ -1,3 +1,4 @@
+import type { AssignmentLoadChange } from '../../api/client';
 import { FormEvent } from 'react';
 import { api, AssignmentItem } from '../../api/client';
 import { isoToInputDate } from '../app-helpers';
@@ -121,22 +122,17 @@ export function createAssignmentsHandlers({
     });
   }
 
-  async function handleUpdateAssignmentCurve(
+  async function handleUpdateAssignmentLoad(
     projectId: string,
     assignmentId: string,
-    loadProfile: {
-      mode: 'curve';
-      points: Array<{ date: string; value: number }>;
-    },
+    change: AssignmentLoadChange,
   ) {
     if (!state.token) return;
     const updated = await runWithErrorToastVoid({
       operation: async () => {
         const updated = (await api.updateAssignment(
           assignmentId,
-          {
-            loadProfile,
-          },
+          change,
           state.token as string,
         )) as AssignmentItem;
 
@@ -184,6 +180,6 @@ export function createAssignmentsHandlers({
     handleUpdateAssignment,
     handleDeleteAssignment,
     handleAdjustAssignmentPlan,
-    handleUpdateAssignmentCurve,
+    handleUpdateAssignmentLoad,
   };
 }
