@@ -588,7 +588,11 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
     throw new ApiError(code, response.status, message || code, details);
   }
 
-  return (await response.json()) as T;
+  const result = (await response.json()) as T;
+  if (options.method === 'POST' && /^\/(projects|assignments)(\/[^/]+\/copy)?$/.test(path)) {
+    window.dispatchEvent(new Event('plan:history'));
+  }
+  return result;
 }
 
 export async function requestFormData<T>(path: string, formData: FormData, token: string): Promise<T> {

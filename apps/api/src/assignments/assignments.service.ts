@@ -305,7 +305,7 @@ export class AssignmentsService {
         },
       });
       const { employee: _employee, project: _project, ...after } = result;
-      await record(tx, actor, 'assignment.create', null, after, 'a:' + result.id);
+      await record(tx, actor, 'assignment.create', null, after, 'a:' + result.id, {id:project.id,before:project.version,after:_project.version});
       return result;
     });
   }
@@ -477,6 +477,7 @@ export class AssignmentsService {
         existing,
         after,
         'a:' + result.id,
+        existing.projectId===project.id ? {id:project.id,before:project.version,after:_project.version}:undefined,
       );
       return result;
     });
@@ -489,8 +490,11 @@ export class AssignmentsService {
       });
       if (!row) return conflict(null);
       checkVersion(row, version);
-      await record(tx, actor, 'assignment.delete', row, null, 'a:' + id);
-      return tx.projectAssignment.delete({ where: { id, version } });
+      const parent=()=>tx.project.findUniqueOrThrow({where:{id:row.projectId},select:{version:true}});
+      const before=(await parent()).version;
+      const result=await tx.projectAssignment.delete({where:{id,version}});
+      await record(tx,actor,'assignment.delete',row,null,'a:'+id,{id:row.projectId,before,after:(await parent()).version});
+      return result;
     });
   }
 }

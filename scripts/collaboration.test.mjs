@@ -161,6 +161,76 @@ test(
     const restored = await b(path);
     assert.equal(restored.loadProfile.points.at(-1).value, 75);
     assert.notEqual(restored.version, current.version);
+    const actions = () => a('/collaboration/actions');
+    const undo = async () => a('/collaboration/undo/' + (await actions()).undo + '?latest=true', 'POST');
+    const redo = async () => a('/collaboration/redo/' + (await actions()).redo, 'POST');
+    assert.equal((await actions()).redo, deletion.id);
+    await b('/collaboration/redo/' + deletion.id, 'POST', undefined, 409);
+    await redo();
+    await b(project, 'GET', undefined, 404);
+    await undo();
+    assert.equal((await b(path)).loadProfile.points.at(-1).value, 75);
+
+    // Independent edits survive multiple undo/redo cycles, including a project move.
+    await patch(a, (await a(path)).version, 1, 75, 30);
+    assert.equal((await actions()).redo, null);
+    await a('/collaboration/redo/' + deletion.id, 'POST', undefined, 409);
+    await patch(a, (await a(path)).version, 1, 30, 40);
+    await a(project + '?version=' + (await a(project)).version, 'PATCH', {
+      startDate: '2026-01-03',
+      endDate: '2026-03-02',
+      shiftAssignments: true,
+    });
+    await undo();
+    await undo();
+    assert.equal((await b(path)).loadProfile.points.at(-1).value, 30);
+    await undo();
+    assert.equal((await b(path)).loadProfile.points.at(-1).value, 75);
+    await redo();
+    await redo();
+    await redo();
+    assert.equal((await b(path)).loadProfile.points.at(-1).value, 40);
+    assert.equal((await b(path)).assignmentStartDate.slice(0, 10), '2026-01-03');
+    await undo();
+    await undo();
+    const pending = (await actions()).redo;
+    await patch(b, (await b(path)).version, 1, 30, 85);
+    await a('/collaboration/redo/' + pending, 'POST', undefined, 409);
+    assert.equal((await b(path)).loadProfile.points.at(-1).value, 85);
+
+    const copy = await a(project + '/copy', 'POST', { name: 'Copy' });
+    await undo();
+    await redo();
+    assert.equal((await b('/projects/' + copy.id)).assignments[0].loadProfile.points.at(-1).value, 85);
+    const newProject = await a('/projects', 'POST', {
+      code: 'U',
+      name: 'Undo',
+      startDate: '2026-01-01',
+      endDate: '2026-02-28',
+    });
+    const child = await a('/assignments', 'POST', {
+      projectId: newProject.id,
+      employeeId: employee.id,
+      assignmentStartDate: '2026-01-01',
+      assignmentEndDate: '2026-02-28',
+      allocationPercent: 15,
+    });
+    await undo();
+    await undo();
+    await redo();
+    await redo();
+    assert.equal(Number((await b('/assignments/' + child.id)).allocationPercent), 15);
+    const childPath = '/assignments/' + child.id;
+    await a(childPath + '?version=' + (await a(childPath)).version, 'DELETE');
+    await undo();
+    await redo();
+    await b(childPath, 'GET', undefined, 404);
+    const parentPath = '/projects/' + newProject.id;
+    await b(parentPath + '?version=' + (await b(parentPath)).version, 'PATCH', {
+      startDate: '2026-01-04',
+      shiftAssignments: true,
+    });
+    await a('/collaboration/undo/' + (await actions()).undo, 'POST', undefined, 409);
     await a('/presence/' + tab, 'DELETE', undefined, 204);
     assert.equal((await b('/presence/' + otherTab, 'POST')).length, 1);
   },

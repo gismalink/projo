@@ -1,7 +1,10 @@
+import { TimelineHistory } from './TimelineHistory';
 import { Icon } from '../Icon';
 import { YearSwitcher } from '../YearSwitcher';
 
 type TimelineToolbarProps = {
+  historyToken: string | null;
+  dragging: boolean;
   t: Record<string, string>;
   selectedYear: number;
   columns: boolean;
@@ -71,6 +74,7 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
             </button>
           </span>
         </div>
+        {props.historyToken && <TimelineHistory key={props.historyToken} token={props.historyToken} t={t} dragging={props.dragging} />}
       </div>
       <YearSwitcher year={selectedYear} onChange={onYearChange} t={t}>
         {canSeedDemoWorkspace ? (

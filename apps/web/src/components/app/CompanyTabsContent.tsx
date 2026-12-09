@@ -247,6 +247,7 @@ export function CompanyTabsContent({
       )}
       {app.activeTab === 'timeline' && !resources ? (
         <TimelineTab
+          token={app.token}
           position={app.planPosition}
           t={t}
           locale={locale}

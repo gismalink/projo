@@ -20,6 +20,7 @@ import { useTimelineProjectDrag } from './useTimelineProjectDrag';
 
 const TIMELINE_DRAG_STEP_STORAGE_KEY = 'timeline.dragStepDays';
 type TimelineTabProps = {
+  token: string | null;
   position: MutableRefObject<PlanPosition>;
   t: Record<string, string>;
   locale: string;
@@ -999,6 +1000,8 @@ export function TimelineTab(props: TimelineTabProps) {
     <section className="timeline-layout">
       <article className="card timeline-card">
         <TimelineToolbar
+          historyToken={canManageTimeline ? props.token : null}
+          dragging={!!(dragState || assignmentDragState || pendingPlanPreview || pendingAssignmentPreview)}
           t={t}
           selectedYear={selectedYear}
           dragStepDays={dragStepDays}

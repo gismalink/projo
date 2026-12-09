@@ -47,6 +47,7 @@ model Workspace {
   vacations  Vacation[]
   viewerFinancials Boolean @default(false)
   changes PlanChange[]
+  restores PlanRestore[]
   importReceipts ImportReceipt[]
   costRates  CostRate[]
   createdAt  DateTime @default(now())
@@ -361,7 +362,21 @@ model CalendarYearSync {
   lastError     String?
   updatedAt     DateTime @updatedAt
 }
+// A replay gets a fresh physical version. Only its author may continue the
+// corresponding history chain, and ordinary writes never inherit this alias.
+model PlanRestore {
+  version Int @id
+  original Int
+  actorUserId String
+  workspaceId String
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId])
+}
+
 model PlanChange {
+  redoOrder Int?
+  replaySnapshot Json?
+  @@index([workspaceId, actorUserId, redoOrder])
   undone Boolean @default(false)
   id          String    @id @default(cuid())
   workspaceId String

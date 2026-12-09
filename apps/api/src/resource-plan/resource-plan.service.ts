@@ -1,4 +1,4 @@
-import { record } from '../collaboration/write';
+import { clearRedo, record } from '../collaboration/write';
 import {
   BadRequestException,
   ConflictException,
@@ -396,6 +396,7 @@ export class ResourcePlanService {
         );
         if (change) items.push(change);
       }
+      await clearRedo(tx,actor);
       const log = await tx.planChange.create({
         data: {
           workspaceId: actor.workspaceId,

@@ -324,8 +324,8 @@ export function Collaboration({ token, tabId }: { token: string; tabId: string }
               {row.author} · {new Date(row.createdAt).toLocaleString()}
             </small>
             <div>
-              {row.operation.startsWith('undo.') ? 'Отмена · ' : ''}
-              {labels[row.operation.replace(/^undo\./, '')] ?? row.operation}
+              {row.operation.startsWith('undo.') ? 'Отмена · ' : row.operation.startsWith('redo.') ? 'Повтор · ' : ''}
+              {labels[row.operation.replace(/^(undo|redo)\./, '')] ?? row.operation}
             </div>
             {row.subject && <div>{row.subject}</div>}
             {(row.before || row.after) && (

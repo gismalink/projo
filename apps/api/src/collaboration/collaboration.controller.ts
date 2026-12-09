@@ -9,61 +9,19 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  Query,
   Sse,
   UseGuards,
 } from '@nestjs/common';
-import { Prisma, Project, ProjectAssignment, ProjectBudgetLimit, ProjectMember } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { exhaustMap, takeWhile, timer } from 'rxjs';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../common/prisma.service';
 import { Actor, ResourcePlanService } from '../resource-plan/resource-plan.service';
-import { checkVersion, conflict, planWrite, record } from './write';
+import { conflict, planWrite } from './write';
+import { actions, replay, reversible } from './replay';
 
 type Request = { user: Actor & { exp?: number } };
-type Snapshot = Project & {
-  assignments?: ProjectAssignment[];
-  members?: ProjectMember[];
-  budgetLimits?: ProjectBudgetLimit[];
-};
-type Change<T> = { before: T | null; after: T | null; target?: string };
-const reversible = new Set([
-  'assignment.column',
-  'assignment.create',
-  'assignment.update',
-  'assignment.delete',
-  'project.create',
-  'project.copy',
-  'project.update',
-  'project.shift',
-  'project.delete',
-]);
-const json = (v: Prisma.JsonValue) => (v == null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
-
-function assignmentData(a: ProjectAssignment) {
-  return {
-    projectId: a.projectId,
-    employeeId: a.employeeId,
-    assignmentStartDate: a.assignmentStartDate,
-    assignmentEndDate: a.assignmentEndDate,
-    allocationPercent: a.allocationPercent,
-    loadProfile: json(a.loadProfile),
-    plannedHoursPerDay: a.plannedHoursPerDay,
-    roleOnProject: a.roleOnProject,
-  };
-}
-function projectData(p: Snapshot) {
-  return {
-    code: p.code,
-    name: p.name,
-    description: p.description,
-    status: p.status,
-    priority: p.priority,
-    startDate: p.startDate,
-    endDate: p.endDate,
-    links: json(p.links),
-    teamTemplateId: p.teamTemplateId,
-  };
-}
 // Never send raw snapshots (a project restore can include budget limits).
 function summary(value: Prisma.JsonValue | undefined) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -230,69 +188,30 @@ export class CollaborationController {
     });
   }
 
+  @Get('actions')
+  async actions(@Req() { user }: Request) {
+    if (!['ADMIN', 'EDITOR'].includes(user.role)) throw new ForbiddenException();
+    return actions(this.db, user);
+  }
+
   @Post('undo/:id')
-  async undo(@Req() { user }: Request, @Param('id') id: string) {
+  async undo(@Req() { user }: Request, @Param('id') id: string, @Query('latest') latest?: string) {
     const where = { id, workspaceId: user.workspaceId, actorUserId: user.userId, undone: false };
     const own = await this.db.planChange.findFirst({ where });
     if (!own) throw new ForbiddenException();
     if (own.operation === 'resource.transfer')
       return this.resources.undo(user, Number((own.details as Prisma.JsonObject).year), id);
     return planWrite(this.db, user, async (tx) => {
-      const entry = await tx.planChange.findFirst({ where });
-      if (!entry || !reversible.has(entry.operation)) return conflict(null);
-      const data = entry.details as unknown as Change<Snapshot>;
-      if (!data.target) return conflict(null);
-      if (entry.operation.startsWith('assignment.')) {
-        const { before, after } = entry.details as unknown as Change<ProjectAssignment>;
-        if (after) {
-          const row = await tx.projectAssignment.findFirst({
-            where: { id: after.id, project: { workspaceId: user.workspaceId } },
-          });
-          if (!row) return conflict(null);
-          checkVersion(row, after.version);
-          if (before)
-            await tx.projectAssignment.update({
-              where: { id: row.id, version: row.version },
-              data: assignmentData(before),
-            });
-          else await tx.projectAssignment.delete({ where: { id: row.id, version: row.version } });
-        } else if (before) {
-          await tx.project.findFirstOrThrow({
-            where: { id: before.projectId, workspaceId: user.workspaceId },
-          });
-          await tx.projectAssignment.create({ data: { id: before.id, ...assignmentData(before) } });
-        }
-      } else {
-        const { before, after } = data;
-        if (after) {
-          const row = await tx.project.findFirst({ where: { id: after.id, workspaceId: user.workspaceId } });
-          if (!row) return conflict(null);
-          checkVersion(row, after.version);
-          if (before) {
-            await tx.project.update({
-              where: { id: row.id, version: row.version },
-              data: projectData(before),
-            });
-            for (const a of before.assignments ?? [])
-              await tx.projectAssignment.update({
-                where: { id: a.id, projectId: row.id },
-                data: assignmentData(a),
-              });
-          } else await tx.project.delete({ where: { id: row.id, version: row.version } });
-        } else if (before) {
-          await tx.project.create({
-            data: { id: before.id, workspaceId: user.workspaceId, ...projectData(before) },
-          });
-          for (const a of before.assignments ?? [])
-            await tx.projectAssignment.create({ data: { id: a.id, ...assignmentData(a) } });
-          if (before.members?.length) await tx.projectMember.createMany({ data: before.members });
-          if (before.budgetLimits?.length)
-            await tx.projectBudgetLimit.createMany({ data: before.budgetLimits });
-        }
-      }
-      await tx.planChange.update({ where: { id }, data: { undone: true } });
-      await record(tx, user, 'undo.' + entry.operation, data.after, data.before, data.target);
-      return { saved: true };
+      if (latest === 'true' && (await actions(tx, user)).undo !== id) return conflict(null);
+      return replay(tx, user, id, false);
+    });
+  }
+
+  @Post('redo/:id')
+  async redo(@Req() { user }: Request, @Param('id') id: string) {
+    return planWrite(this.db, user, async (tx) => {
+      if ((await actions(tx, user)).redo !== id) return conflict(null);
+      return replay(tx, user, id, true);
     });
   }
 }

@@ -1,4 +1,6 @@
 type IconName =
+  | 'undo'
+  | 'redo'
   | 'building'
   | 'upload'
   | 'plus'
@@ -49,6 +51,10 @@ export function Icon({ name, size = 16, className }: IconProps) {
       aria-hidden="true"
       focusable="false"
     >
+      {(name === 'undo' || name === 'redo') && (
+        <path {...common} transform={name === 'redo' ? 'translate(24 0) scale(-1 1)' : undefined}
+          d="M9 5 3.5 10 9 15 M4 10h9a7 7 0 0 1 7 7v2" />
+      )}
       {name === 'building' ? (
         <>
           <path {...common} d="M4 20h16" />

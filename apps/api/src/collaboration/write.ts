@@ -48,8 +48,12 @@ export async function record(
   before: unknown,
   after: unknown,
   target?: string,
+  parent?: { id: string; before: number; after: number },
 ) {
-  const details = JSON.parse(JSON.stringify({ before, after, target }));
+  if (!operation.startsWith('undo.') && !operation.startsWith('redo.')) {
+    await clearRedo(tx, actor);
+  }
+  const details = JSON.parse(JSON.stringify({ before, after, target, parent }));
   return tx.planChange.create({
     data: {
       workspaceId: actor.workspaceId,
@@ -57,5 +61,12 @@ export async function record(
       operation,
       details,
     },
+  });
+}
+
+export async function clearRedo(tx: Tx, actor: Pick<Actor, 'workspaceId' | 'userId'>) {
+  await tx.planChange.updateMany({
+    where: { workspaceId: actor.workspaceId, actorUserId: actor.userId, redoOrder: { not: null } },
+    data: { redoOrder: null, replaySnapshot: Prisma.DbNull },
   });
 }
