@@ -1,19 +1,36 @@
-import { useState } from 'react';
+import { type MutableRefObject, useLayoutEffect, useRef, useState } from 'react';
+import type { PlanPosition } from '../../view-memory';
 import type { ResourcePlan } from '@projo/shared';
 import type { DepartmentItem } from '../../api/client';
 import type { Role } from '../../pages/app-types';
 import { TeamFilterTags, type TeamFilterTag } from '../personnel/TeamFilterTags';
 import { months } from './format';
-export type LoadFilterCatalog = { departments: DepartmentItem[]; roles: Role[] };
+export type LoadFilterCatalog = { position: MutableRefObject<PlanPosition>; departments: DepartmentItem[]; roles: Role[] };
 export function LoadControl({
+  position,
   plan,
   departments,
   roles,
   t,
 }: LoadFilterCatalog & { plan: ResourcePlan; t: Record<string, string> }) {
-  const [departmentId, setDepartmentId] = useState<string | null>(null);
-  const [roleIds, setRoleIds] = useState<string[]>([]);
-  const [onlyDiff, setOnlyDiff] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [departmentId, setDepartmentId] = useState(() => {
+    const saved = position.current.departmentId;
+    return saved && plan.employees.some(e => (e.departmentId ?? 'unassigned') === saved && e.eligible.some(Boolean)) ? saved : null;
+  });
+  const [roleIds, setRoleIds] = useState(() =>
+    (position.current.roles ?? []).filter(id => plan.employees.some(e => e.roleId === id && e.eligible.some(Boolean))),
+  );
+  const [onlyDiff, setOnlyDiff] = useState(() => position.current.onlyDiff ?? false);
+  useLayoutEffect(() => {
+    if (!scrollRef.current) return;
+    scrollRef.current.scrollTop = position.current.tableTop ?? 0;
+    scrollRef.current.scrollLeft = position.current.tableLeft ?? 0;
+    window.scrollTo(0, position.current.pageTop ?? 0);
+  }, [position]);
+  useLayoutEffect(() => {
+    Object.assign(position.current, { departmentId, roles: roleIds, onlyDiff });
+  }, [position, departmentId, roleIds, onlyDiff]);
   const [detail, setDetail] = useState<{ id: string; m: number } | null>(null);
   const eligible = plan.employees.filter((e) => e.eligible.some(Boolean));
   const departmentTags = new Map<string, TeamFilterTag>();
@@ -86,7 +103,14 @@ export function LoadControl({
           Только отклонения
         </label>
       </div>
-      <div className="resource-scroll">
+      <div
+        ref={scrollRef}
+        className="resource-scroll"
+        onScroll={event => {
+          position.current.tableTop = event.currentTarget.scrollTop;
+          position.current.tableLeft = event.currentTarget.scrollLeft;
+        }}
+      >
         <table>
           <thead>
             <tr>

@@ -1,5 +1,6 @@
 import { FormEvent } from 'react';
-import { takeInvitation } from '../../invite-link';
+import { readView, saveView } from '../../view-memory';
+import { hasInvitation, takeInvitation } from '../../invite-link';
 import { api, type LoginResponse, uploadResourcePlan, setApiSession, sessionIsCurrent } from '../../api/client';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast, runWithErrorToastVoid } from './handler-utils';
@@ -57,6 +58,10 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     options?: { includeIdentity?: boolean },
   ) {
     setApiSession(payload);
+    state.planPosition.current = {};
+    state.companyTabReturnRef.current = null;
+    state.setResources(false);
+    state.setTimelineOrder([]);
     state.setRoles([]);
     state.setSkills([]);
     state.setDepartments([]);
@@ -87,7 +92,8 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
   }
 
   async function loadSession(token: string, year = state.selectedYear) {
-    await Promise.all([refreshData(token, year), loadMyCompanies(token), loadMyProjects(token)]);
+    const [, , projects] = await Promise.all([refreshData(token, year), loadMyCompanies(token), loadMyProjects(token)]);
+    return projects;
   }
 
   async function loadMyProjects(tokenOverride?: string) {
@@ -141,6 +147,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     });
     if (!result || !sessionIsCurrent(token)) return false;
     applyAuthSession(result);
+    state.setRestoringView(false);
     state.setActiveTab('timeline');
     state.setIsProjectHomeOpen(false);
     const projects = await loadMyProjects(result.accessToken);
@@ -158,11 +165,66 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
   }
 
   async function finishLogin(session: LoginResponse) {
+    let view = hasInvitation() ? null : readView(session.user.id);
+    state.setRestoringView(!!view);
     applyAuthSession(session, { includeIdentity: true });
+    state.setActiveTab('timeline');
     if (await acceptPendingInvitation(session.accessToken)) return;
     if (!sessionIsCurrent(session.accessToken)) return;
-    state.setIsProjectHomeOpen(true);
-    await loadSession(session.accessToken);
+    let token = session.accessToken;
+    try {
+      // Another tab may have changed the default plan. Always let the API check membership.
+      if (view && view.workspaceId !== session.user.workspaceId) {
+        const workspaceId = view.workspaceId;
+        const next = await runWithErrorToast({
+          operation: () => api.switchProjectSpace(workspaceId, token),
+          fallbackMessage: t.uiSwitchProjectSpaceFailed,
+          errorText,
+          pushToast,
+        });
+        if (!sessionIsCurrent(token)) return;
+        if (next && next.user.workspaceId === workspaceId) {
+          applyAuthSession(next);
+          token = next.accessToken;
+        } else {
+          view = null;
+        }
+      }
+      if (!view) {
+        state.setIsProjectHomeOpen(true);
+        await loadSession(token);
+        return;
+      }
+
+      state.setSelectedYear(view.year);
+      const projects = await loadSession(token, view.year);
+      if (!sessionIsCurrent(token)) return;
+      const { workspaceId, order, expanded, tab, fromHome, position, resources } = view;
+      const available = projects && [...projects.myProjects, ...projects.sharedProjects].some(item => item.id === workspaceId);
+      if (!available && (tab === 'timeline' || !fromHome)) {
+        state.setIsProjectHomeOpen(true);
+        return;
+      }
+      state.setTimelineOrder(current => {
+        const kept = order.filter(id => current.includes(id));
+        return [...kept, ...current.filter(id => !kept.includes(id))];
+      });
+      state.setExpandedProjectIds(expanded.filter(id => order.includes(id)));
+      state.planPosition.current = position;
+      state.setResources(resources);
+      if (tab !== 'timeline') {
+        state.companyTabReturnRef.current = { activeTab: 'timeline', isProjectHomeOpen: fromHome };
+      }
+      state.setActiveTab(tab);
+      state.setIsProjectHomeOpen(false);
+    } catch (error) {
+      if (sessionIsCurrent(token)) {
+        state.setIsProjectHomeOpen(true);
+        pushToast(error instanceof Error ? error.message : t.uiLoadProjectsFailed);
+      }
+    } finally {
+      if (sessionIsCurrent(token)) state.setRestoringView(false);
+    }
   }
 
   async function handleLogin(event: FormEvent) {
@@ -679,6 +741,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       }
     }
 
+    saveView(null);
     setApiSession(null);
     state.setToken(null);
     state.setCurrentUserRole(null);

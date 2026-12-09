@@ -23,7 +23,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
   );
 }
 
-function YearPlan({ token, year, onYearChange, t, departments, roles }: ResourcePanelProps) {
+function YearPlan({ position, token, year, onYearChange, t, departments, roles }: ResourcePanelProps) {
   const path = '/resource-plan/' + year;
   const fileInput = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState<ResourcePlan | null>(null);
@@ -183,7 +183,7 @@ function YearPlan({ token, year, onYearChange, t, departments, roles }: Resource
           Показывать наблюдателям оклады и бюджеты этого плана
         </label>
       )}
-      <LoadControl plan={plan} departments={departments} roles={roles} t={t} />
+      <LoadControl position={position} plan={plan} departments={departments} roles={roles} t={t} />
     </>
   );
 }

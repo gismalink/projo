@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import type { PlanPosition } from '../view-memory';
 import {
   AssignmentItem,
   CalendarDayItem,
@@ -36,21 +37,6 @@ const getShouldUseDefaultLoginCredentials = () => {
 
 const SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS = getShouldUseDefaultLoginCredentials();
 
-const ACTIVE_TAB_STORAGE_KEY = 'projo.activeTab';
-
-const resolveInitialActiveTab = (): ActiveTab => {
-  if (typeof window === 'undefined') return 'timeline';
-  try {
-    const raw = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-    if (raw === 'timeline' || raw === 'personnel' || raw === 'roles' || raw === 'instruction' || raw === 'admin') {
-      return raw;
-    }
-  } catch {
-    // ignore storage failures
-  }
-  return 'timeline';
-};
-
 export function useAppState() {
   const [email, setEmail] = useState(SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS ? WEB_DEFAULT_LOGIN_EMAIL : '');
   const [password, setPassword] = useState(SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS ? WEB_DEFAULT_LOGIN_PASSWORD : '');
@@ -67,18 +53,13 @@ export function useAppState() {
   const [activeCompanyId, setActiveCompanyId] = useState<string>('');
 
   const [isProjectHomeOpen, setIsProjectHomeOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => resolveInitialActiveTab());
+  const [activeTab, setActiveTab] = useState<ActiveTab>('timeline');
+  const [resources, setResources] = useState(false);
+  const [restoringView, setRestoringView] = useState(false);
+  const planPosition = useRef<PlanPosition>({});
+  const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: ActiveTab } | null>(null);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [toasts, setToasts] = useState<Toast[]>([]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
-    } catch {
-      // ignore storage failures
-    }
-  }, [activeTab]);
 
   const [roles, setRoles] = useState<Role[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -174,6 +155,7 @@ export function useAppState() {
     activeCompanyId,
     isProjectHomeOpen,
     activeTab,
+    resources, setResources, restoringView, setRestoringView, planPosition, companyTabReturnRef,
     selectedYear,
     toasts,
     roles,

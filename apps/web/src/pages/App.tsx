@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
-import { AdminOverviewResponse, api, GradeItem, ProjectMemberItem } from '../api/client';
+import { saveView } from '../view-memory';
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AdminOverviewResponse, api, sessionIsCurrent, GradeItem, ProjectMemberItem } from '../api/client';
 import { captureInvitation, hasInvitation } from '../invite-link';
 import { ToastStack } from '../components/ToastStack';
 import { AccountModal } from '../components/modals/AccountModal';
@@ -66,11 +67,37 @@ export function App() {
     errorText: ERROR_TEXT[lang],
   });
 
-  const { isProjectHomeOpen, setIsProjectHomeOpen } = app;
-  const [resources, setResources] = useState(false);
+  const { isProjectHomeOpen, setIsProjectHomeOpen, resources, setResources, companyTabReturnRef } = app;
+
+  // Capture the last committed view, including the final scroll position on a hard reload.
   useEffect(() => {
-    setResources(false);
-  }, [app.currentWorkspaceId, isProjectHomeOpen]);
+    if (!app.token || app.restoringView) return;
+    const save = () => {
+      if (!app.token || !sessionIsCurrent(app.token)) return;
+      if (isProjectHomeOpen || !app.currentWorkspaceId) return saveView(null);
+      saveView({
+        userId: app.currentUserId,
+        workspaceId: app.currentWorkspaceId,
+        tab: app.activeTab,
+        resources,
+        year: app.selectedYear,
+        expanded: app.expandedProjectIds,
+        order: app.timelineOrder,
+        position: { ...app.planPosition.current, pageTop: window.scrollY },
+        fromHome: !!companyTabReturnRef.current?.isProjectHomeOpen,
+      });
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [app.token, app.restoringView, isProjectHomeOpen, app.currentUserId, app.currentWorkspaceId,
+    app.activeTab, resources, app.selectedYear, app.expandedProjectIds, app.timelineOrder, app.planPosition, companyTabReturnRef]);
+
+  useLayoutEffect(() => {
+    if (!app.restoringView && app.activeTab !== 'timeline' && app.planPosition.current.pageTop) {
+      window.scrollTo(0, app.planPosition.current.pageTop);
+      delete app.planPosition.current.pageTop;
+    }
+  }, [app.restoringView, app.activeTab, app.planPosition]);
 
   const changePlanView = (nextResources: boolean) => {
     if (resources === nextResources) return;
@@ -81,7 +108,6 @@ export function App() {
   };
 
   const bootstrapping = useRef(false);
-  const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: string } | null>(null);
 
   useEffect(() => {
     if (app.token || bootstrapping.current) return;
@@ -291,6 +317,7 @@ export function App() {
   const openCompanyPlans = () => {
     companyTabReturnRef.current = null;
     setIsProjectHomeOpen(true);
+    setResources(false);
     app.setActiveTab('timeline');
   };
 
@@ -301,7 +328,7 @@ export function App() {
       companyTabReturnRef.current = null;
       if (back) {
         setIsProjectHomeOpen(back.isProjectHomeOpen);
-        app.setActiveTab(back.activeTab as never);
+        app.setActiveTab(back.activeTab);
         return;
       }
 
@@ -498,7 +525,7 @@ export function App() {
 
   return (
     <main className="container">
-      <AppHeader
+      {app.restoringView ? <progress aria-label={t.appTitle} /> : <AppHeader
         t={t}
         token={app.token}
         headerActiveTab={headerActiveTab}
@@ -532,7 +559,7 @@ export function App() {
         onToggleCompanyTab={toggleCompanyTab}
         onToggleAccountModal={() => setIsAccountModalOpen((prev) => !prev)}
         onChangeLang={setLang}
-      />
+      />}
 
       {!app.token ? (
         <AuthGate
@@ -645,7 +672,7 @@ export function App() {
             onSubmit={handleSubmitCompanyModal}
           />
 
-          {!isProjectHomeOpen ? (
+          {!isProjectHomeOpen && !app.restoringView ? (
             <CompanyTabsContent
               app={app}
               resources={resources}

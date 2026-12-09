@@ -1,7 +1,8 @@
+import type { PlanPosition } from '../../view-memory';
 import { aggregateTimelineLoad } from './project-load';
 import type { AssignmentLoadChange } from '../../api/client';
 import { assignedRange, fitPlanDates, yearRangeStyle } from './year-range';
-import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, type MutableRefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, DepartmentItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
 import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
 import { BenchColumn } from './BenchColumn';
@@ -19,6 +20,7 @@ import { useTimelineProjectDrag } from './useTimelineProjectDrag';
 
 const TIMELINE_DRAG_STEP_STORAGE_KEY = 'timeline.dragStepDays';
 type TimelineTabProps = {
+  position: MutableRefObject<PlanPosition>;
   t: Record<string, string>;
   locale: string;
   months: string[];
@@ -84,6 +86,7 @@ type CompanyLoadBarLayoutItem = {
 
 export function TimelineTab(props: TimelineTabProps) {
   const {
+    position,
     t,
     locale,
     months,
@@ -118,11 +121,12 @@ export function TimelineTab(props: TimelineTabProps) {
   } = props;
 
   const [dragStepDays, setDragStepDays] = useState<1 | 7 | 30>(() => {
+    if (position.current.step) return position.current.step;
     if (typeof window === 'undefined') return 7;
     const saved = Number(window.localStorage.getItem(TIMELINE_DRAG_STEP_STORAGE_KEY));
     return saved === 1 || saved === 7 || saved === 30 ? saved : 7;
   });
-  const [useColumns, setUseColumns] = useState(() => localStorage.getItem('timeline.loadEditor') === 'columns');
+  const [useColumns, setUseColumns] = useState(() => position.current.columns ?? localStorage.getItem('timeline.loadEditor') === 'columns');
   const columnStep = useColumns && dragStepDays !== 1 ? dragStepDays : null;
   const selectEditor = (columns: boolean) => {
     localStorage.setItem('timeline.loadEditor', columns ? 'columns' : 'curve');
@@ -156,8 +160,22 @@ export function TimelineTab(props: TimelineTabProps) {
   );
   const [draggedBenchEmployeeId, setDraggedBenchEmployeeId] = useState<string | null>(null);
   const [hoverProjectDropId, setHoverProjectDropId] = useState<string | null>(null);
-  const [selectedBenchEmployeeId, setSelectedBenchEmployeeId] = useState<string>('');
-  const [selectedBenchDepartmentName, setSelectedBenchDepartmentName] = useState<string>('');
+  const [selectedBenchEmployeeId, setSelectedBenchEmployeeId] = useState(() => position.current.employee ?? '');
+  const [selectedBenchDepartmentName, setSelectedBenchDepartmentName] = useState(() => {
+    const saved = position.current.department;
+    return saved && employees.some(e => (e.department?.name ?? t.unassignedDepartment) === saved) ? saved : '';
+  });
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const benchRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (rowsRef.current) rowsRef.current.scrollTop = position.current.projectsTop ?? 0;
+    if (benchRef.current) benchRef.current.scrollTop = position.current.benchTop ?? 0;
+  }, [position]);
+  useLayoutEffect(() => {
+    Object.assign(position.current, {
+      employee: selectedBenchEmployeeId, department: selectedBenchDepartmentName, step: dragStepDays, columns: useColumns,
+    });
+  }, [position, selectedBenchEmployeeId, selectedBenchDepartmentName, dragStepDays, useColumns]);
   const [hoveredBenchEmployeeId, setHoveredBenchEmployeeId] = useState<string>('');
   const filterBenchEmployeeId = selectedBenchEmployeeId;
   const filterBenchDepartmentName = filterBenchEmployeeId ? '' : selectedBenchDepartmentName;
@@ -1043,7 +1061,11 @@ export function TimelineTab(props: TimelineTabProps) {
                 selectedYear={selectedYear}
               />
             </div>
-            <div className="timeline-rows">
+            <div
+              ref={rowsRef}
+              className="timeline-rows"
+              onScroll={event => { position.current.projectsTop = event.currentTarget.scrollTop; }}
+            >
               {visibleTimelineRows.length === 0 ? (
                 <p className="muted">{t.noProjectsForYear}</p>
               ) : (
@@ -1187,6 +1209,8 @@ export function TimelineTab(props: TimelineTabProps) {
           </div>
 
           <BenchColumn
+            benchRef={benchRef}
+            onScroll={top => { position.current.benchTop = top; }}
             t={t}
             benchGroups={benchGroups}
             canDragMembers={canManageTimeline}

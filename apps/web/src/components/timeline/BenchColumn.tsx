@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, Ref } from 'react';
 import { Icon } from '../Icon';
 
 function benchName(fullName: string) {
@@ -21,6 +21,8 @@ type BenchGroup = {
 };
 
 type BenchColumnProps = {
+  benchRef: Ref<HTMLElement>;
+  onScroll: (top: number) => void;
   t: Record<string, string>;
   benchGroups: BenchGroup[];
   canDragMembers: boolean;
@@ -50,7 +52,7 @@ export function BenchColumn(props: BenchColumnProps) {
   } = props;
 
   return (
-    <aside className="bench-column">
+    <aside ref={props.benchRef} className="bench-column" onScroll={event => props.onScroll(event.currentTarget.scrollTop)}>
       <div className="bench-header-row">
         <div className="bench-header">{t.bench}</div>
       </div>
