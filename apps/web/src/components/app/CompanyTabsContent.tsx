@@ -267,7 +267,7 @@ export function CompanyTabsContent({
           employees={app.employees}
           roles={app.roles}
           teamTemplates={app.teamTemplates}
-          grades={grades}
+          departments={app.departments}
           sortedTimeline={app.sortedTimeline}
           calendarDays={app.calendarDays}
           calendarHealth={app.calendarHealth}

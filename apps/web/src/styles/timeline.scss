@@ -1148,6 +1148,20 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   font-weight: 600;
 }
 
+.assignment-employee,
+.bench-group {
+  --department-ink: var(--department-color, #546274);
+  @supports (color: oklch(from red l c h)) {
+    --department-ink: oklch(from var(--department-color, #546274) min(l, 0.49) c h);
+  }
+}
+
+.assignment-employee-name,
+.bench-group-title-text,
+.bench-member strong {
+  color: var(--department-ink);
+}
+
 .assignment-employee {
   display: grid;
   max-width: var(--employee-width);
@@ -1185,6 +1199,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .timeline-role-chip {
+  background: var(--department-ink);
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
@@ -1377,6 +1392,56 @@ button.assignment-column-add {
   .assignment-column-value {
     transform: scaleY(1.5);
   }
+}
+
+.assignment-track.column-track:has(.assignment-period) {
+  margin-bottom: 6px;
+}
+
+.assignment-period {
+  container: period / inline-size;
+  position: absolute;
+  top: calc(100% - 3px);
+  height: 10px;
+  color: var(--ios-accent);
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 100ms;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0 3px;
+    background: currentColor;
+    border-radius: 3px;
+  }
+
+  .assignment-plan-handle.left,
+  .assignment-plan-handle.right {
+    background: currentColor;
+    border: 1px solid white;
+    box-shadow: none;
+    border-radius: 50%;
+    width: 10px;
+  }
+
+  .assignment-plan-handle.left { left: -5px; }
+  .assignment-plan-handle.right { right: -5px; }
+  .assignment-plan-handle.center { inset-inline: 0; z-index: 4; }
+
+  .project-plan-tooltip { top: -54px; }
+}
+
+// Separate the grips when the entire assignment is shorter than two handles.
+@container period (width < 22px) {
+  .assignment-period .assignment-plan-handle.left { left: -12px; }
+  .assignment-period .assignment-plan-handle.right { right: -12px; }
+  .assignment-period .assignment-plan-handle.center { inset-inline: -2px; }
+}
+
+.assignment-item:hover .assignment-period,
+.assignment-period[data-dragging="true"] {
+  opacity: 1;
 }
 
 .assignment-bar {

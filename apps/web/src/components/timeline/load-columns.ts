@@ -10,6 +10,25 @@ type LoadSource = Pick<
 
 export type LoadColumn = { start: number; end: number; value: number };
 
+// Match the API's proportional point scaling while a date change is in flight.
+export function previewColumnRange(source: AssignmentItem, start: Date, end: Date): AssignmentItem {
+  const next = { ...source, assignmentStartDate: start.toISOString(), assignmentEndDate: end.toISOString() };
+  const profile = source.loadProfile;
+  if (profile?.mode !== 'curve' || !profile.points?.length) return next;
+  const from = Date.parse(source.assignmentStartDate);
+  const span = Date.parse(source.assignmentEndDate) - from;
+  if (span <= 0) return next;
+  const nextSpan = end.getTime() - start.getTime();
+  next.loadProfile = {
+    mode: 'curve',
+    points: profile.points.map(point => {
+      const ratio = (Date.parse(point.date) - from) / span;
+      return { date: new Date(start.getTime() + ratio * nextSpan).toISOString(), value: point.value };
+    }),
+  };
+  return next;
+}
+
 export function draggedPercent(value: number, offsetY: number, fine: boolean) {
   const step = fine ? 1 : 5;
   if (Math.abs(offsetY) < step / 2) return value;

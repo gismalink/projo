@@ -1,7 +1,7 @@
 import type { AssignmentLoadChange } from '../../api/client';
 import { yearRangeStyle } from './year-range';
 import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, GradeItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
+import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, DepartmentItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
 import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
 import { BenchColumn } from './BenchColumn';
 import { CompanyLoadCard } from './CompanyLoadCard';
@@ -10,7 +10,6 @@ import { ProjectTimelineItem } from './ProjectTimelineItem';
 import { TimelineToolbar } from './TimelineToolbar';
 import {
   ASSIGNMENT_DRAG_THRESHOLD_PX,
-  ASSIGNMENT_EDGE_WIDTH_PX,
   MS_PER_DAY,
   TIMELINE_FALLBACK_COLOR_HEX,
 } from './timeline.constants';
@@ -37,7 +36,7 @@ type TimelineTabProps = {
   canSeedDemoWorkspace: boolean;
   onSeedDemoWorkspace: () => Promise<void>;
   teamTemplates: Array<{ id: string; name: string }>;
-  grades: GradeItem[];
+  departments: DepartmentItem[];
   sortedTimeline: ProjectTimelineRow[];
   calendarDays: CalendarDayItem[];
   calendarHealth: CalendarHealthResponse | null;
@@ -97,7 +96,7 @@ export function TimelineTab(props: TimelineTabProps) {
     employees,
     roles,
     teamTemplates,
-    grades,
+    departments,
     sortedTimeline,
     calendarDays,
     calendarHealth,
@@ -151,8 +150,6 @@ export function TimelineTab(props: TimelineTabProps) {
     nextStart: Date;
     nextEnd: Date;
   } | null>(null);
-  const suppressAssignmentClickRef = useRef(false);
-  const assignmentDragMovedRef = useRef(false);
   const projectTooltipCacheRef = useRef(new Map<string, { mode: 'move' | 'resize-start' | 'resize-end'; text: string }>());
   const assignmentTooltipCacheRef = useRef(
     new Map<string, { mode: 'move' | 'resize-start' | 'resize-end'; text: string }>(),
@@ -432,11 +429,11 @@ export function TimelineTab(props: TimelineTabProps) {
     endIso: string,
     mode: 'move' | 'resize-start' | 'resize-end',
   ) => {
+    if (!canManageTimeline || event.button !== 0 || pendingAssignmentPreview) return;
     event.preventDefault();
     event.stopPropagation();
     const track = (event.currentTarget as HTMLElement).closest('.assignment-track') as HTMLElement | null;
     if (!track) return;
-    assignmentDragMovedRef.current = false;
     setAssignmentDragState({
       projectId,
       assignmentId,
@@ -452,9 +449,10 @@ export function TimelineTab(props: TimelineTabProps) {
   const resolveAssignmentDragDates = (state: NonNullable<typeof assignmentDragState>) => {
     let nextStart = toUtcDay(state.startDate);
     let nextEnd = toUtcDay(state.endDate);
+    if (!state.shiftDays) return { nextStart, nextEnd };
     if (state.mode === 'move') {
-      const minShift = diffDays(state.startDate, yearStartDay);
-      const maxShift = diffDays(state.endDate, yearEndDay);
+      const minShift = Math.min(0, diffDays(state.startDate, yearStartDay));
+      const maxShift = Math.max(0, diffDays(state.endDate, yearEndDay));
       const boundedShift = Math.min(maxShift, Math.max(minShift, state.shiftDays));
       nextStart = shiftDateByDays(state.startDate, boundedShift);
       nextEnd = shiftDateByDays(state.endDate, boundedShift);
@@ -467,6 +465,14 @@ export function TimelineTab(props: TimelineTabProps) {
       const clampedEnd = candidateEnd > yearEndDay ? yearEndDay : candidateEnd;
       nextEnd = clampedEnd >= nextStart ? clampedEnd : nextStart;
     }
+    if (nextStart.getTime() === nextEnd.getTime()) {
+      // A curve needs distinct dates for its first and last control points.
+      const source = projectDetails[state.projectId]?.assignments.find(item => item.id === state.assignmentId);
+      if (source?.loadProfile?.mode === 'curve') {
+        if (state.mode === 'resize-start') nextStart = shiftDateByDays(nextEnd, -1);
+        if (state.mode === 'resize-end') nextEnd = shiftDateByDays(nextStart, 1);
+      }
+    }
     return { nextStart, nextEnd };
   };
 
@@ -474,6 +480,10 @@ export function TimelineTab(props: TimelineTabProps) {
     if (!assignmentDragState) return;
     event.preventDefault();
     const deltaX = event.clientX - assignmentDragState.startX;
+    if (Math.abs(deltaX) < ASSIGNMENT_DRAG_THRESHOLD_PX) {
+      if (assignmentDragState.shiftDays !== 0) setAssignmentDragState({ ...assignmentDragState, shiftDays: 0 });
+      return;
+    }
     const rawDays = (deltaX / assignmentDragState.trackWidth) * totalDays;
     const baseDate = assignmentDragState.mode === 'resize-end' ? assignmentDragState.endDate : assignmentDragState.startDate;
     const candidateDate = shiftDateByDays(baseDate, Math.round(rawDays));
@@ -498,9 +508,6 @@ export function TimelineTab(props: TimelineTabProps) {
       return next;
     };
     const shiftDays = diffDays(baseDate, snapToBoundary(candidateDate));
-    if (Math.abs(deltaX) >= ASSIGNMENT_DRAG_THRESHOLD_PX) {
-      assignmentDragMovedRef.current = true;
-    }
     if (shiftDays !== assignmentDragState.shiftDays) {
       setAssignmentDragState({ ...assignmentDragState, shiftDays });
     }
@@ -512,10 +519,11 @@ export function TimelineTab(props: TimelineTabProps) {
 
     const current = assignmentDragState;
     setAssignmentDragState(null);
-    suppressAssignmentClickRef.current = assignmentDragMovedRef.current;
+    setHoverAssignmentDragMode(null);
     if (current.shiftDays === 0) return;
 
     const { nextStart, nextEnd } = resolveAssignmentDragDates(current);
+    if (!diffDays(current.startDate, nextStart) && !diffDays(current.endDate, nextEnd)) return;
     setPendingAssignmentPreview({
       projectId: current.projectId,
       assignmentId: current.assignmentId,
@@ -539,15 +547,10 @@ export function TimelineTab(props: TimelineTabProps) {
     assignmentId: string,
   ) => {
     if (assignmentDragState) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const edgeWidth = ASSIGNMENT_EDGE_WIDTH_PX;
+    const handle = (event.target as Element).closest('.assignment-plan-handle');
     let mode: 'move' | 'resize-start' | 'resize-end' = 'move';
-    if (x <= edgeWidth) {
-      mode = 'resize-start';
-    } else if (x >= rect.width - edgeWidth) {
-      mode = 'resize-end';
-    }
+    if (handle?.classList.contains('left')) mode = 'resize-start';
+    if (handle?.classList.contains('right')) mode = 'resize-end';
     if (
       !hoverAssignmentDragMode ||
       hoverAssignmentDragMode.projectId !== projectId ||
@@ -626,15 +629,19 @@ export function TimelineTab(props: TimelineTabProps) {
     return result;
   }, [roles]);
 
-  const gradeColorByName = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const grade of grades) {
-      if (grade.colorHex && /^#[0-9A-Fa-f]{6}$/.test(grade.colorHex)) {
-        result.set(grade.name, grade.colorHex);
-      }
+  const departmentColorByName = useMemo(
+    () => new Map(departments.map(department => [department.name, department.colorHex])),
+    [departments],
+  );
+
+  const employeeDepartmentColorById = useMemo(() => {
+    const colors = new Map<string, string>();
+    for (const employee of employees) {
+      const color = employee.department && departmentColorByName.get(employee.department.name);
+      colors.set(employee.id, color ?? TIMELINE_FALLBACK_COLOR_HEX);
     }
-    return result;
-  }, [grades]);
+    return colors;
+  }, [employees, departmentColorByName]);
 
   const employeeRoleColorById = useMemo(() => {
     const result = new Map<string, string>();
@@ -798,9 +805,7 @@ export function TimelineTab(props: TimelineTabProps) {
         id: string;
         fullName: string;
         grade?: string | null;
-        gradeColorHex?: string;
         roleName: string;
-        roleColorHex: string;
         annualLoadPercent: number;
       }>
     >();
@@ -811,9 +816,7 @@ export function TimelineTab(props: TimelineTabProps) {
         id: employee.id,
         fullName: employee.fullName,
         grade: employee.grade,
-        gradeColorHex: employee.grade ? (gradeColorByName.get(employee.grade) ?? TIMELINE_FALLBACK_COLOR_HEX) : undefined,
         roleName: employeeRoleLabelById.get(employee.id) ?? employee.role.name,
-        roleColorHex: employeeRoleColorById.get(employee.id) ?? TIMELINE_FALLBACK_COLOR_HEX,
         annualLoadPercent: Math.max(0, Math.round(annualUtilization)),
       };
       const items = groups.get(departmentName);
@@ -828,12 +831,12 @@ export function TimelineTab(props: TimelineTabProps) {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([departmentName, members]) => ({
         departmentName,
+        color: departmentColorByName.get(departmentName) ?? TIMELINE_FALLBACK_COLOR_HEX,
         members: members.sort((a, b) => a.fullName.localeCompare(b.fullName)),
       }));
   }, [
     assignments,
-    gradeColorByName,
-    employeeRoleColorById,
+    departmentColorByName,
     employeeRoleLabelById,
     employees,
     t.unassignedDepartment,
@@ -995,11 +998,22 @@ export function TimelineTab(props: TimelineTabProps) {
     const handleWindowMouseUp = (event: MouseEvent) => {
       void endAssignmentDrag(event);
     };
+    const cancelDrag = () => {
+      setAssignmentDragState(null);
+      setHoverAssignmentDragMode(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelDrag();
+    };
 
+    window.addEventListener('blur', cancelDrag);
+    window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('mousemove', handleWindowMouseMove);
     window.addEventListener('mouseup', handleWindowMouseUp);
 
     return () => {
+      window.removeEventListener('blur', cancelDrag);
+      window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
     };
@@ -1167,7 +1181,7 @@ export function TimelineTab(props: TimelineTabProps) {
                           assignmentStyle={assignmentStyle}
                           employeeRoleColorById={employeeRoleColorById}
                           employeeRoleLabelById={employeeRoleLabelById}
-                          employeeGradeColorByName={gradeColorByName}
+                          employeeDepartmentColorById={employeeDepartmentColorById}
                           onDeleteAssignment={onDeleteAssignment}
                           onUpdateAssignmentLoad={onUpdateAssignmentLoad}
                           assignmentDragState={assignmentDragState}

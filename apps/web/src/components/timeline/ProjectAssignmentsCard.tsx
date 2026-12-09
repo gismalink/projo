@@ -1,6 +1,7 @@
+import { previewColumnRange } from './load-columns';
 import { AssignmentColumns } from './AssignmentColumns';
 import type { AssignmentLoadChange } from '../../api/client';
-import { MouseEvent as ReactMouseEvent, MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, MouseEvent as ReactMouseEvent, MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDayItem, ProjectDetail } from '../../api/client';
 import { createAssignmentLoadPercentResolver, STANDARD_DAY_HOURS } from '../../hooks/app-helpers';
 import { Icon } from '../Icon';
@@ -43,7 +44,7 @@ type ProjectAssignmentsCardProps = {
   assignmentStyle: (startDate: string, endDate: string) => { left: string; width: string };
   employeeRoleColorById: Map<string, string>;
   employeeRoleLabelById: Map<string, string>;
-  employeeGradeColorByName: Map<string, string>;
+  employeeDepartmentColorById: Map<string, string>;
   onDeleteAssignment: (projectId: string, assignmentId: string) => Promise<void>;
   onUpdateAssignmentLoad: (
     projectId: string,
@@ -111,7 +112,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     assignmentStyle,
     employeeRoleColorById,
     employeeRoleLabelById,
-    employeeGradeColorByName,
+    employeeDepartmentColorById,
     onDeleteAssignment,
     onUpdateAssignmentLoad,
     assignmentDragState,
@@ -573,6 +574,79 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     return result;
   }, [calendarDayByIso, effectiveLoadProfileByAssignmentId, sortedAssignments, vacationsByEmployeeId]);
 
+  const renderCurve = (assignment: ProjectDetail['assignments'][number]) => {
+    const sourceCurvePoints =
+      curveDraftByAssignmentId[assignment.id] ??
+      getSourceCurvePoints(assignment, assignment.assignmentStartDate, assignment.assignmentEndDate);
+    const roleColor = employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A';
+    const barSize = barSizeByAssignmentId[assignment.id] ?? { width: 100, height: 24 };
+    const curveGeometry = buildAssignmentCurveGeometry({
+      widthPx: barSize.width,
+      heightPx: barSize.height,
+      points: sourceCurvePoints,
+    });
+    return (
+      <svg
+        className="assignment-curve"
+        viewBox={`0 0 ${barSize.width} ${barSize.height}`}
+        preserveAspectRatio="xMinYMin meet"
+        aria-hidden
+        style={{ color: roleColor }}
+      >
+        <path className="assignment-curve-area" d={curveGeometry.areaPath} />
+        <path className="assignment-curve-line" d={curveGeometry.linePath} />
+        {sourceCurvePoints.map((point, pointIndex) => (
+          <circle
+            key={`${assignment.id}-curve-point-${pointIndex}`}
+            className="assignment-curve-point"
+            cx={(Math.max(0, Math.min(1, point.xRatio)) * barSize.width).toFixed(3)}
+            cy={(((100 - clampPercent(point.value)) / 100) * barSize.height).toFixed(3)}
+            r="4"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!editable || savingCurveByAssignmentIdRef.current[assignment.id]) return;
+              const rect = (event.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
+              const startValue = clampPercent(point.value);
+              dragStateRef.current = {
+                projectId: detail.id,
+                assignmentId: assignment.id,
+                pointIndex,
+                rect,
+                sourceStartIso: assignment.assignmentStartDate,
+                sourceEndIso: assignment.assignmentEndDate,
+                startClientY: event.clientY,
+                startValue,
+              };
+              setActiveCurveDrag({
+                assignmentId: assignment.id,
+                pointIndex,
+                value: startValue,
+              });
+              if (!curveDraftByAssignmentId[assignment.id]) {
+                setCurveDraftByAssignmentId((prev) => ({
+                  ...prev,
+                  [assignment.id]: sourceCurvePoints,
+                }));
+              }
+            }}
+          />
+        ))}
+        {activeCurveDrag && activeCurveDrag.assignmentId === assignment.id ? (
+          <g
+            className="assignment-curve-value-indicator"
+            transform={`translate(${(Math.max(0, Math.min(1, sourceCurvePoints[activeCurveDrag.pointIndex]?.xRatio ?? 0)) * barSize.width).toFixed(3)} ${((((100 - clampPercent(activeCurveDrag.value)) / 100) * barSize.height) - 14).toFixed(3)})`}
+          >
+            <circle r="11" />
+            <text textAnchor="middle" dominantBaseline="middle">
+              {Math.round(activeCurveDrag.value)}
+            </text>
+          </g>
+        ) : null}
+      </svg>
+    );
+  };
+
   return (
     <section className="project-card">
       <div className="assignment-list">
@@ -590,12 +664,14 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                   : 'assignment-item'
               }
             >
-              <div className="assignment-employee">
+              <div
+                className="assignment-employee"
+                style={{ '--department-color': employeeDepartmentColorById.get(assignment.employeeId) } as CSSProperties}
+              >
                 <div className="assignment-tags">
                   <span
                     className="timeline-role-chip"
                     data-tooltip={assignment.employee.role.name}
-                    style={{ background: employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A' }}
                   >
                     {employeeRoleLabelById.get(assignment.employeeId) ?? assignment.employee.role.name}
                   </span>
@@ -603,7 +679,6 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     <span
                       className="timeline-role-chip"
                       data-tooltip={assignment.employee.grade}
-                      style={{ background: employeeGradeColorByName.get(assignment.employee.grade) ?? '#6E7B8A' }}
                     >
                       {assignment.employee.grade}
                     </span>
@@ -658,28 +733,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                 ))}
                 <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
                 {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-                {columnStep ? (
-                  <AssignmentColumns
-                    key={selectedYear + '-' + columnStep}
-                    source={assignment}
-                    projectStart={detail.startDate}
-                    projectEnd={detail.endDate}
-                    year={selectedYear}
-                    step={columnStep}
-                    color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
-                    editable={editable}
-                    formatDate={formatTooltipDate}
-                    save={async change => {
-                      if (savingCurveByAssignmentIdRef.current[assignment.id]) return false;
-                      savingCurveByAssignmentIdRef.current[assignment.id] = true;
-                      try {
-                        return await onUpdateAssignmentLoad(detail.id, assignment.id, change);
-                      } finally {
-                        delete savingCurveByAssignmentIdRef.current[assignment.id];
-                      }
-                    }}
-                  />
-                ) : (() => {
+                {(() => {
                   const dragPreview =
                     assignmentDragState && assignmentDragState.assignmentId === assignment.id
                       ? resolveAssignmentDragDates(assignmentDragState)
@@ -688,26 +742,9 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     pendingAssignmentPreview && pendingAssignmentPreview.assignmentId === assignment.id
                       ? pendingAssignmentPreview
                       : null;
-                  const startIso = dragPreview
-                    ? dragPreview.nextStart.toISOString()
-                    : pendingPreview
-                      ? pendingPreview.nextStart.toISOString()
-                      : assignment.assignmentStartDate;
-                  const endIso = dragPreview
-                    ? dragPreview.nextEnd.toISOString()
-                    : pendingPreview
-                      ? pendingPreview.nextEnd.toISOString()
-                      : assignment.assignmentEndDate;
-                  const sourceCurvePoints =
-                    curveDraftByAssignmentId[assignment.id] ??
-                    getSourceCurvePoints(assignment, assignment.assignmentStartDate, assignment.assignmentEndDate);
-                  const roleColor = employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A';
-                  const barSize = barSizeByAssignmentId[assignment.id] ?? { width: 100, height: 24 };
-                  const curveGeometry = buildAssignmentCurveGeometry({
-                    widthPx: barSize.width,
-                    heightPx: barSize.height,
-                    points: sourceCurvePoints,
-                  });
+                  const preview = dragPreview ?? pendingPreview;
+                  const startIso = preview?.nextStart.toISOString() ?? assignment.assignmentStartDate;
+                  const endIso = preview?.nextEnd.toISOString() ?? assignment.assignmentEndDate;
                   const assignmentTooltipMode =
                     assignmentDragState && assignmentDragState.assignmentId === assignment.id
                       ? assignmentDragState.mode
@@ -716,8 +753,8 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                           hoverAssignmentDragMode.assignmentId === assignment.id
                         ? hoverAssignmentDragMode.mode
                         : null;
-                  const assignmentTooltipStart = dragPreview?.nextStart ?? toUtcDay(new Date(assignment.assignmentStartDate));
-                  const assignmentTooltipEnd = dragPreview?.nextEnd ?? toUtcDay(new Date(assignment.assignmentEndDate));
+                  const assignmentTooltipStart = preview?.nextStart ?? toUtcDay(new Date(assignment.assignmentStartDate));
+                  const assignmentTooltipEnd = preview?.nextEnd ?? toUtcDay(new Date(assignment.assignmentEndDate));
                   const assignmentTooltipText =
                     assignmentTooltipMode === 'resize-start'
                       ? formatTooltipDate(assignmentTooltipStart)
@@ -740,129 +777,70 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     ? assignmentTooltipText
                     : (cachedAssignmentTooltip?.text ?? '');
 
+                  const startDrag = (event: ReactMouseEvent, mode: AssignmentDragState['mode']) => {
+                    if (!editable || pendingPreview || savingCurveByAssignmentIdRef.current[assignment.id]) return;
+                    beginAssignmentDrag(event, detail.id, assignment.id, assignment.assignmentStartDate, assignment.assignmentEndDate, mode);
+                  };
+
                   return (
-                    <span
-                      ref={bindAssignmentBarNode(assignment.id)}
-                      data-assignment-id={assignment.id}
-                      className="assignment-bar"
-                      style={{
-                        ...assignmentStyle(startIso, endIso),
-                      }}
-                      onMouseMove={(event) => handleAssignmentBarHover(event, detail.id, assignment.id)}
-                      onMouseLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
-                    >
-                      <svg
-                        className="assignment-curve"
-                        viewBox={`0 0 ${barSize.width} ${barSize.height}`}
-                        preserveAspectRatio="xMinYMin meet"
-                        aria-hidden
-                        style={{ color: roleColor }}
-                      >
-                        <path className="assignment-curve-area" d={curveGeometry.areaPath} />
-                        <path className="assignment-curve-line" d={curveGeometry.linePath} />
-                        {sourceCurvePoints.map((point, pointIndex) => (
-                          <circle
-                            key={`${assignment.id}-curve-point-${pointIndex}`}
-                            className="assignment-curve-point"
-                            cx={(Math.max(0, Math.min(1, point.xRatio)) * barSize.width).toFixed(3)}
-                            cy={(((100 - clampPercent(point.value)) / 100) * barSize.height).toFixed(3)}
-                            r="4"
-                            onMouseDown={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              if (!editable || savingCurveByAssignmentIdRef.current[assignment.id]) return;
-                              const rect = (event.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
-                              const startValue = clampPercent(point.value);
-                              dragStateRef.current = {
-                                projectId: detail.id,
-                                assignmentId: assignment.id,
-                                pointIndex,
-                                rect,
-                                sourceStartIso: assignment.assignmentStartDate,
-                                sourceEndIso: assignment.assignmentEndDate,
-                                startClientY: event.clientY,
-                                startValue,
-                              };
-                              setActiveCurveDrag({
-                                assignmentId: assignment.id,
-                                pointIndex,
-                                value: startValue,
-                              });
-                              if (!curveDraftByAssignmentId[assignment.id]) {
-                                setCurveDraftByAssignmentId((prev) => ({
-                                  ...prev,
-                                  [assignment.id]: sourceCurvePoints,
-                                }));
-                              }
-                            }}
-                          />
-                        ))}
-                        {activeCurveDrag && activeCurveDrag.assignmentId === assignment.id ? (
-                          <g
-                            className="assignment-curve-value-indicator"
-                            transform={`translate(${(Math.max(0, Math.min(1, sourceCurvePoints[activeCurveDrag.pointIndex]?.xRatio ?? 0)) * barSize.width).toFixed(3)} ${((((100 - clampPercent(activeCurveDrag.value)) / 100) * barSize.height) - 14).toFixed(3)})`}
+                    <>
+                      {columnStep ? (
+                        <AssignmentColumns
+                          key={selectedYear + '-' + columnStep}
+                          source={preview ? previewColumnRange(assignment, preview.nextStart, preview.nextEnd) : assignment}
+                          projectStart={detail.startDate}
+                          projectEnd={detail.endDate}
+                          year={selectedYear}
+                          step={columnStep}
+                          color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
+                          editable={editable && !preview}
+                          formatDate={formatTooltipDate}
+                          save={async change => {
+                            if (savingCurveByAssignmentIdRef.current[assignment.id]) return false;
+                            savingCurveByAssignmentIdRef.current[assignment.id] = true;
+                            try {
+                              return await onUpdateAssignmentLoad(detail.id, assignment.id, change);
+                            } finally {
+                              delete savingCurveByAssignmentIdRef.current[assignment.id];
+                            }
+                          }}
+                        />
+                      ) : null}
+                      {(!columnStep || editable) && (
+                        <span
+                          ref={columnStep ? undefined : bindAssignmentBarNode(assignment.id)}
+                          data-assignment-id={assignment.id}
+                          data-dragging={!!dragPreview}
+                          className={columnStep ? 'assignment-period' : 'assignment-bar'}
+                          style={assignmentStyle(startIso, endIso)}
+                          onMouseMove={(event) => handleAssignmentBarHover(event, detail.id, assignment.id)}
+                          onMouseLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
+                        >
+                          {!columnStep && renderCurve(assignment)}
+                          <span
+                            className={
+                              displayAssignmentTooltipMode === 'resize-start'
+                                ? `project-plan-tooltip edge-left${assignmentTooltipMode ? ' visible' : ''}`
+                                : displayAssignmentTooltipMode === 'resize-end'
+                                  ? `project-plan-tooltip edge-right${assignmentTooltipMode ? ' visible' : ''}`
+                                  : displayAssignmentTooltipMode === 'move'
+                                    ? `project-plan-tooltip center${assignmentTooltipMode ? ' visible' : ''}`
+                                    : 'project-plan-tooltip center'
+                            }
+                            aria-hidden={assignmentTooltipMode ? undefined : true}
                           >
-                            <circle r="11" />
-                            <text textAnchor="middle" dominantBaseline="middle">
-                              {Math.round(activeCurveDrag.value)}
-                            </text>
-                          </g>
-                        ) : null}
-                      </svg>
-                      <span
-                        className={
-                          displayAssignmentTooltipMode === 'resize-start'
-                            ? `project-plan-tooltip edge-left${assignmentTooltipMode ? ' visible' : ''}`
-                            : displayAssignmentTooltipMode === 'resize-end'
-                              ? `project-plan-tooltip edge-right${assignmentTooltipMode ? ' visible' : ''}`
-                              : displayAssignmentTooltipMode === 'move'
-                                ? `project-plan-tooltip center${assignmentTooltipMode ? ' visible' : ''}`
-                                : 'project-plan-tooltip center'
-                        }
-                        aria-hidden={assignmentTooltipMode ? undefined : true}
-                      >
-                        {displayAssignmentTooltipText}
-                      </span>
-                      <span
-                        className="assignment-plan-handle left"
-                        onMouseDown={(event) =>
-                          beginAssignmentDrag(
-                            event,
-                            detail.id,
-                            assignment.id,
-                            assignment.assignmentStartDate,
-                            assignment.assignmentEndDate,
-                            'resize-start',
-                          )
-                        }
-                      />
-                      <span
-                        className="assignment-plan-handle center"
-                        onMouseDown={(event) =>
-                          beginAssignmentDrag(
-                            event,
-                            detail.id,
-                            assignment.id,
-                            assignment.assignmentStartDate,
-                            assignment.assignmentEndDate,
-                            'move',
-                          )
-                        }
-                      />
-                      <span
-                        className="assignment-plan-handle right"
-                        onMouseDown={(event) =>
-                          beginAssignmentDrag(
-                            event,
-                            detail.id,
-                            assignment.id,
-                            assignment.assignmentStartDate,
-                            assignment.assignmentEndDate,
-                            'resize-end',
-                          )
-                        }
-                      />
-                    </span>
+                            {displayAssignmentTooltipText}
+                          </span>
+                          {editable && (
+                            <>
+                              <span className="assignment-plan-handle left" onMouseDown={event => startDrag(event, 'resize-start')} />
+                              <span className="assignment-plan-handle center" onMouseDown={event => startDrag(event, 'move')} />
+                              <span className="assignment-plan-handle right" onMouseDown={event => startDrag(event, 'resize-end')} />
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </>
                   );
                 })()}
               </div>

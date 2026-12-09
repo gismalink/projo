@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { api, ApiError, ProjectDetail, canReadRates, sessionIsCurrent } from '../api/client';
 import { MONTHLY_HOURS, TOAST_AUTO_DISMISS_MS, TOAST_ID_RANDOM_RANGE } from '../constants/app.constants';
 import { Toast } from '../pages/app-types';
+import { withDepartmentColors } from './department-colors';
 import { roleColorOrDefault } from './app-helpers';
 import { createAssignmentsHandlers } from './handlers/assignments.handlers';
 import { createAuthHandlers } from './handlers/auth.handlers';
@@ -124,7 +125,7 @@ export function useAppHandlers({ state, t, errorText }: Params) {
     if (!sessionIsCurrent(authToken)) return;
     const nextRoles = rolesData as typeof state.roles;
     const nextSkills = skillsData as typeof state.skills;
-    const nextDepartments = departmentsData as typeof state.departments;
+    const nextDepartments = withDepartmentColors(departmentsData);
     const nextTeamTemplates = teamTemplatesData as typeof state.teamTemplates;
     const nextEmployees = employeesData as typeof state.employees;
     const nextVacations = vacationsData as typeof state.vacations;

@@ -1,18 +1,17 @@
-import { DEFAULT_FALLBACK_COLOR_HEX } from '../../constants/app.constants';
+import type { CSSProperties } from 'react';
 import { Icon } from '../Icon';
 
 type BenchMember = {
   id: string;
   fullName: string;
   grade?: string | null;
-  gradeColorHex?: string;
   roleName: string;
-  roleColorHex: string;
   annualLoadPercent: number;
 };
 
 type BenchGroup = {
   departmentName: string;
+  color: string;
   members: BenchMember[];
 };
 
@@ -68,7 +67,11 @@ export function BenchColumn(props: BenchColumnProps) {
         benchGroups.map((group) => {
           const isDepartmentSelected = selectedDepartmentName === group.departmentName;
           return (
-            <section key={group.departmentName} className={isDepartmentSelected ? 'bench-group selected' : 'bench-group'}>
+            <section
+              key={group.departmentName}
+              className={isDepartmentSelected ? 'bench-group selected' : 'bench-group'}
+              style={{ '--department-color': group.color } as CSSProperties}
+            >
               <button
                 type="button"
                 className="bench-group-title"
@@ -115,11 +118,11 @@ export function BenchColumn(props: BenchColumnProps) {
                       </span>
                     </span>
                     <span className="bench-member-meta">
-                      <span className="timeline-role-chip" style={{ background: member.roleColorHex }}>
+                      <span className="timeline-role-chip">
                         {member.roleName}
                       </span>
                       {member.grade ? (
-                        <span className="timeline-role-chip" style={{ background: member.gradeColorHex ?? DEFAULT_FALLBACK_COLOR_HEX }}>
+                        <span className="timeline-role-chip">
                           {member.grade}
                         </span>
                       ) : null}

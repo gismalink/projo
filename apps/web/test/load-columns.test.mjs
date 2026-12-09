@@ -6,6 +6,7 @@ import {
   draggedPercent,
   loadColumns,
   newColumnValue,
+  previewColumnRange,
 } from '../src/components/timeline/load-columns.ts';
 
 const source = {
@@ -97,4 +98,24 @@ test('empty periods can be added across a gap and removed again without changing
     assert.equal(periods(removed)[index].value, 0);
     assert.equal(createAssignmentLoadPercentResolver(removed)(new Date('2028-03-15')), 60);
   }
+});
+
+test('date previews move curve points with the assignment and preserve their relative positions', () => {
+  const item = {
+    assignmentStartDate: '2027-01-01',
+    assignmentEndDate: '2027-01-11',
+    loadProfile: {
+      mode: 'curve',
+      points: [
+        { date: '2027-01-01', value: 30 },
+        { date: '2027-01-06', value: 70 },
+        { date: '2027-01-11', value: 0 },
+      ],
+    },
+  };
+  const moved = previewColumnRange(item, new Date('2027-02-01'), new Date('2027-02-21'));
+  assert.deepEqual(moved.loadProfile.points.map(p => [p.date.slice(0, 10), p.value]), [
+    ['2027-02-01', 30], ['2027-02-11', 70], ['2027-02-21', 0],
+  ]);
+  assert.equal(item.loadProfile.points[1].date, '2027-01-06');
 });
