@@ -6,8 +6,6 @@ import { yearRangeStyle } from './year-range';
 
 type Props = {
   source: AssignmentItem;
-  projectStart: string;
-  projectEnd: string;
   year: number;
   step: 7 | 30;
   color: string;
@@ -18,8 +16,6 @@ type Props = {
 
 export function AssignmentColumns({
   source,
-  projectStart,
-  projectEnd,
   year,
   step,
   color,
@@ -27,10 +23,7 @@ export function AssignmentColumns({
   formatDate,
   save,
 }: Props) {
-  const columns = useMemo(
-    () => loadColumns(source, year, step, projectStart, projectEnd),
-    [source, year, step, projectStart, projectEnd],
-  );
+  const columns = useMemo(() => loadColumns(source, year, step), [source, year, step]);
   const drag = useRef<{ id: number; y: number; start: number } | null>(null);
   const [preview, setPreview] = useState<{ start: number; value: number } | null>(null);
   const [saving, setSaving] = useState(false);

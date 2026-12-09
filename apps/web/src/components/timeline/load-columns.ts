@@ -43,13 +43,11 @@ export function loadColumns(
   source: LoadSource,
   year: number,
   step: 7 | 30,
-  projectStart = source.assignmentStartDate,
-  projectEnd = source.assignmentEndDate,
 ) {
   const assignedFrom = day(source.assignmentStartDate);
   const assignedTo = day(source.assignmentEndDate);
-  const first = Math.max(Math.min(day(projectStart), assignedFrom), Date.UTC(year, 0, 1));
-  const last = Math.min(Math.max(day(projectEnd), assignedTo), Date.UTC(year, 11, 31));
+  const first = Date.UTC(year, 0, 1);
+  const last = Date.UTC(year, 11, 31);
   const resolve = createAssignmentLoadPercentResolver(source);
   const columns: LoadColumn[] = [];
   for (let start = first; start <= last; ) {

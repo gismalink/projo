@@ -28,11 +28,12 @@ test('columns clip calendar weeks and leap months to the visible assignment', ()
   assert.equal(weeks[0].start, Date.UTC(2028, 0, 1));
   assert.equal(weeks[0].end, Date.UTC(2028, 0, 2));
   assert.equal(weeks[1].start, Date.UTC(2028, 0, 3));
-  assert.equal(weeks.at(-1).end, Date.UTC(2028, 2, 10));
+  assert.equal(weeks.filter(c => c.value).at(-1).end, Date.UTC(2028, 2, 10));
   const months = loadColumns(source, 2028, 30);
-  assert.equal(months.length, 3);
+  assert.equal(months.length, 12);
+  assert.equal(months.filter(c => c.value).length, 3);
   assert.equal(months[1].end, Date.UTC(2028, 1, 29));
-  assert.equal(loadColumns(source, 2029, 7).length, 0);
+  assert.ok(loadColumns(source, 2029, 7).every(c => c.value === 0));
 });
 
 test('column edits preserve all neighboring daily values, including the other year', () => {
@@ -58,7 +59,7 @@ test('column edits preserve all neighboring daily values, including the other ye
 
 test('single-day assignments use a flat percentage without duplicate timestamps', () => {
   const one = { assignmentStartDate: '2028-02-29', assignmentEndDate: '2028-02-29', allocationPercent: 0 };
-  const [column] = loadColumns(one, 2028, 30);
+  const column = loadColumns(one, 2028, 30)[1];
   assert.deepEqual(changeColumn(one, column, 100), { loadProfile: { mode: 'flat' }, allocationPercent: 100 });
 });
 
@@ -82,10 +83,10 @@ test('adding a column prefers the immediate left neighbor, then right, then 100'
 
 test('empty periods can be added across a gap and removed again without changing other days', () => {
   const one = { assignmentStartDate: '2028-03-15', assignmentEndDate: '2028-03-15', allocationPercent: 60 };
-  const periods = (item) => loadColumns(item, 2028, 30, '2028-01-05', '2028-05-10');
+  const periods = (item) => loadColumns(item, 2028, 30);
   const columns = periods(one);
   assert.deepEqual(
-    columns.map((c) => c.value),
+    columns.slice(0, 5).map((c) => c.value),
     [0, 0, 60, 0, 0],
   );
   for (const index of [0, 4]) {
@@ -118,4 +119,17 @@ test('date previews move curve points with the assignment and preserve their rel
     ['2027-02-01', 30], ['2027-02-11', 70], ['2027-02-21', 0],
   ]);
   assert.equal(item.loadProfile.points[1].date, '2027-01-06');
+});
+
+test('empty weeks and months extend an assignment to either end of the year', () => {
+  const item = { assignmentStartDate: '2027-05-01', assignmentEndDate: '2027-07-31', allocationPercent: 40 };
+  for (const step of [7, 30]) {
+    const columns = loadColumns(item, 2027, step);
+    assert.equal(columns[0].start, Date.UTC(2027, 0, 1));
+    assert.equal(columns.at(-1).end, Date.UTC(2027, 11, 31));
+    const earlier = { ...item, ...changeColumn(item, columns[0], 75) };
+    const extended = { ...earlier, ...changeColumn(earlier, columns.at(-1), 80) };
+    const resolve = createAssignmentLoadPercentResolver(extended);
+    assert.deepEqual(['01-01', '04-30', '06-01', '08-01', '12-31'].map(d => resolve(new Date('2027-' + d))), [75, 0, 40, 0, 80]);
+  }
 });

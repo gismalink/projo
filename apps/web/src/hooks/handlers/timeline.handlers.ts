@@ -25,8 +25,7 @@ export function createTimelineHandlers({
     projectId: string,
     nextStartIso: string,
     nextEndIso: string,
-    shiftDays: number,
-    mode: 'move' | 'resize-start' | 'resize-end',
+    shiftAssignments: boolean,
   ) {
     if (!state.token) return;
 
@@ -37,7 +36,7 @@ export function createTimelineHandlers({
           {
             startDate: nextStartIso,
             endDate: nextEndIso,
-            shiftAssignments: mode !== 'resize-end' && shiftDays !== 0,
+            shiftAssignments,
           },
           state.token as string,
         );

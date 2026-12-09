@@ -1,5 +1,5 @@
 import type { AssignmentLoadChange } from '../../api/client';
-import { yearRangeStyle } from './year-range';
+import { assignedRange, fitPlanDates, yearRangeStyle } from './year-range';
 import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, DepartmentItem, ProjectDetail, ProjectTimelineRow } from '../../api/client';
 import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
@@ -69,8 +69,7 @@ type TimelineTabProps = {
     projectId: string,
     nextStartIso: string,
     nextEndIso: string,
-    shiftDays: number,
-    mode: 'move' | 'resize-start' | 'resize-end',
+    shiftAssignments: boolean,
   ) => Promise<void>;
   isoToInputDate: (value: string) => string;
 };
@@ -750,31 +749,12 @@ export function TimelineTab(props: TimelineTabProps) {
     const result = new Map<string, { style: { left: string; width: string }; startIso: string; endIso: string }>();
 
     for (const [projectId, projectAssignments] of assignmentsByProjectId.entries()) {
-      if (projectAssignments.length === 0) continue;
-
-      let minStart: Date | null = null;
-      let maxEnd: Date | null = null;
-
-      for (const assignment of projectAssignments) {
-        const start = toUtcDay(new Date(assignment.assignmentStartDate));
-        const end = toUtcDay(new Date(assignment.assignmentEndDate));
-        if (!minStart || start < minStart) minStart = start;
-        if (!maxEnd || end > maxEnd) maxEnd = end;
-      }
-
-      if (!minStart || !maxEnd) continue;
-
-      const startIso = minStart.toISOString();
-      const endIso = maxEnd.toISOString();
-      result.set(projectId, {
-        style: assignmentStyle(startIso, endIso),
-        startIso,
-        endIso,
-      });
+      const fact = assignedRange(projectAssignments);
+      if (fact) result.set(projectId, { ...fact, style: assignmentStyle(fact.startIso, fact.endIso) });
     }
 
     return result;
-  }, [assignmentsByProjectId, assignmentStyle, toUtcDay]);
+  }, [assignmentsByProjectId, assignmentStyle]);
 
   const benchGroups = useMemo(() => {
     const annualUtilizationByEmployeeId = new Map<string, number>();
@@ -949,6 +929,7 @@ export function TimelineTab(props: TimelineTabProps) {
     pendingPlanPreview,
     hoverDragMode,
     beginPlanDrag,
+    savePlanDates,
     resolveDragDates,
     handlePlanBarHover,
     clearPlanBarHover,
@@ -1165,7 +1146,17 @@ export function TimelineTab(props: TimelineTabProps) {
                       onOpenAssignmentModal={onOpenAssignmentModal}
                       onPlanBarHover={handlePlanBarHover}
                       onClearPlanBarHover={clearPlanBarHover}
-                      onBeginPlanDrag={beginPlanDrag}
+                      onBeginPlanDrag={(event, project, mode) => {
+                        if (canManageTimeline && !pendingPlanPreview) beginPlanDrag(event, project, mode);
+                      }}
+                      onFitPlan={side => {
+                        if (!canManageTimeline || pendingPlanPreview || pendingAssignmentPreview) return;
+                        const fact = projectFactByProjectId.get(row.id);
+                        if (!fact) return;
+                        const dates = fitPlanDates(row, fact, side);
+                        if (!dates) return;
+                        void savePlanDates(row.id, dates.start, dates.end, false);
+                      }}
                     >
                       {isExpanded && detail ? (
                         <ProjectAssignmentsCard

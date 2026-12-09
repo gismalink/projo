@@ -51,6 +51,7 @@ type ProjectTimelineItemProps = {
   onOpenAssignmentModal: (projectId: string, employeeId?: string) => void;
   onPlanBarHover: (event: ReactMouseEvent<HTMLElement>, row: ProjectTimelineRow) => void;
   onClearPlanBarHover: (row: ProjectTimelineRow) => void;
+  onFitPlan?: (side: 'left' | 'right' | 'both') => void;
   onBeginPlanDrag: (
     event: ReactMouseEvent,
     row: ProjectTimelineRow,
@@ -95,6 +96,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
     onPlanBarHover,
     onClearPlanBarHover,
     onBeginPlanDrag,
+    onFitPlan,
     children,
   } = props;
 
@@ -385,7 +387,11 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
           ))}
           <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
           {projectFact ? (
-            <span className="timeline-inline-tooltip-anchor project-fact-tooltip-anchor" style={projectFact.style}>
+            <span
+              className="timeline-inline-tooltip-anchor project-fact-tooltip-anchor"
+              style={projectFact.style}
+              onDoubleClick={() => onFitPlan?.('both')}
+            >
               <span className="project-fact-bar" style={{ left: '0', width: '100%' }} />
               <span className="timeline-inline-tooltip" role="tooltip">
                 {t.assignmentSpanLabel}: {formatTimelineDate(projectFact.startIso)} {t.fromTo} {formatTimelineDate(projectFact.endIso)}
@@ -426,14 +432,17 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
             </span>
             <span
               className="project-plan-handle left"
+              onDoubleClick={() => onFitPlan?.('left')}
               onMouseDown={(event) => onBeginPlanDrag(event, row, 'resize-start')}
             />
             <span
               className="project-plan-handle center"
+              onDoubleClick={() => onFitPlan?.('both')}
               onMouseDown={(event) => onBeginPlanDrag(event, row, 'move')}
             />
             <span
               className="project-plan-handle right"
+              onDoubleClick={() => onFitPlan?.('right')}
               onMouseDown={(event) => onBeginPlanDrag(event, row, 'resize-end')}
             />
           </div>

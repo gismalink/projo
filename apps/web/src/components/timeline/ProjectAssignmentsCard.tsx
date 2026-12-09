@@ -788,8 +788,6 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                         <AssignmentColumns
                           key={selectedYear + '-' + columnStep}
                           source={preview ? previewColumnRange(assignment, preview.nextStart, preview.nextEnd) : assignment}
-                          projectStart={detail.startDate}
-                          projectEnd={detail.endDate}
                           year={selectedYear}
                           step={columnStep}
                           color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
