@@ -965,7 +965,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .assignment-list {
   display: grid;
   min-width: 0;
-  gap: 0.2rem;
 }
 
 .assignment-item {
@@ -979,7 +978,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 0.12rem 0;
+  padding: 0;
 }
 
 .assignment-track,
@@ -1394,8 +1393,13 @@ button.assignment-column-add {
   }
 }
 
+// The 10px handles overlap the chart by 3px. Keep the remaining 7px clear.
 .assignment-track.column-track:has(.assignment-period) {
-  margin-bottom: 6px;
+  margin-bottom: 7px;
+
+  + .assignment-vacation-track:not(:has(.assignment-vacation-bar)) {
+    height: 0;
+  }
 }
 
 .assignment-period {
