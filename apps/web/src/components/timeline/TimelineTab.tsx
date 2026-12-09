@@ -7,7 +7,7 @@ import { AssignmentItem, CalendarDayItem, CalendarHealthResponse, DepartmentItem
 import { createAssignmentLoadPercentResolver } from '../../hooks/app-helpers';
 import { BenchColumn } from './BenchColumn';
 import { CompanyLoadCard } from './CompanyLoadCard';
-import { ProjectAssignmentsCard } from './ProjectAssignmentsCard';
+import { EmployeeProjectCard, ProjectAssignmentsCard } from './ProjectAssignmentsCard';
 import { ProjectTimelineItem } from './ProjectTimelineItem';
 import { TimelineToolbar } from './TimelineToolbar';
 import {
@@ -719,7 +719,7 @@ export function TimelineTab(props: TimelineTabProps) {
   }, [employees, filterBenchDepartmentName, filterBenchEmployeeId, t.unassignedDepartment]);
 
   const forcedExpandedProjectIdSet = useMemo(() => {
-    if (!highlightedBenchEmployeeId && !filterBenchDepartmentName) return new Set<string>();
+    if (filterBenchEmployeeId || (!highlightedBenchEmployeeId && !filterBenchDepartmentName)) return new Set<string>();
 
     const allowedEmployeeIds = new Set(filteredEmployeeIds);
     const result = new Set<string>();
@@ -749,7 +749,7 @@ export function TimelineTab(props: TimelineTabProps) {
     }
 
     return result;
-  }, [assignmentsByProjectId, filterBenchDepartmentName, filteredEmployeeIds, highlightedBenchEmployeeId, projectDetails, visibleTimelineRows]);
+  }, [assignmentsByProjectId, filterBenchDepartmentName, filterBenchEmployeeId, filteredEmployeeIds, highlightedBenchEmployeeId, projectDetails, visibleTimelineRows]);
 
   const projectFactByProjectId = useMemo(() => {
     const result = new Map<string, { style: { left: string; width: string }; startIso: string; endIso: string }>();
@@ -1005,6 +1005,31 @@ export function TimelineTab(props: TimelineTabProps) {
     };
   }, [assignmentDragState]);
 
+  const trackProps = {
+    t,
+    selectedYear,
+    columnStep,
+    editable: canManageTimeline,
+    dayStep,
+    calendarSegments,
+    todayPosition,
+    assignmentStyle,
+    employeeRoleColorById,
+    onUpdateAssignmentLoad,
+    assignmentDragState,
+    resolveAssignmentDragDates,
+    pendingAssignmentPreview,
+    hoverAssignmentDragMode,
+    toUtcDay,
+    formatTooltipDate,
+    assignmentTooltipCacheRef,
+    handleAssignmentBarHover,
+    clearAssignmentBarHover,
+    beginAssignmentDrag,
+    vacationsByEmployeeId,
+    isoToInputDate,
+  };
+
   return (
     <section className="timeline-layout">
       <article className="card timeline-card">
@@ -1075,6 +1100,21 @@ export function TimelineTab(props: TimelineTabProps) {
                 <p className="muted">{t.noProjectsForYear}</p>
               ) : (
                 visibleTimelineRows.map((row, rowIndex) => {
+                  const detail = projectDetails[row.id];
+                  if (filterBenchEmployeeId && !shouldCollapseProjectsForBenchDrag) {
+                    return detail ? (
+                      <EmployeeProjectCard
+                        key={row.id}
+                        {...trackProps}
+                        detail={detail}
+                        filterEmployeeId={filterBenchEmployeeId}
+                      />
+                    ) : (
+                      <section key={row.id} className="employee-project-card" aria-busy="true">
+                        <strong className="employee-project-title">{row.code} · {row.name}</strong>
+                      </section>
+                    );
+                  }
                   const projectAssignments = assignmentsByProjectId.get(row.id) ?? [];
                   const selectedEmployeeAssigned = highlightedBenchEmployeeId
                     ? projectAssignments.some((assignment) => assignment.employeeId === highlightedBenchEmployeeId)
@@ -1096,7 +1136,6 @@ export function TimelineTab(props: TimelineTabProps) {
                   );
                   const isExpanded =
                     !shouldCollapseProjectsForBenchDrag && (expandedSet.has(row.id) || forcedExpandedProjectIdSet.has(row.id));
-                  const detail = projectDetails[row.id];
                   const tooltipMode =
                     dragState && dragState.projectId === row.id
                       ? dragState.mode
@@ -1174,35 +1213,13 @@ export function TimelineTab(props: TimelineTabProps) {
                     >
                       {isExpanded && detail ? (
                         <ProjectAssignmentsCard
-                          t={t}
+                          {...trackProps}
                           detail={detail}
-                          selectedYear={selectedYear}
-                          columnStep={columnStep}
-                          editable={canManageTimeline}
-                          dayStep={dayStep}
-                          calendarSegments={calendarSegments}
                           calendarDayByIso={calendarDayByIso}
-                          todayPosition={todayPosition}
-                          assignmentStyle={assignmentStyle}
-                          employeeRoleColorById={employeeRoleColorById}
                           employeeRoleLabelById={employeeRoleLabelById}
                           employeeDepartmentColorById={employeeDepartmentColorById}
                           onDeleteAssignment={onDeleteAssignment}
-                          onUpdateAssignmentLoad={onUpdateAssignmentLoad}
-                          assignmentDragState={assignmentDragState}
-                          resolveAssignmentDragDates={resolveAssignmentDragDates}
-                          pendingAssignmentPreview={pendingAssignmentPreview}
-                          hoverAssignmentDragMode={hoverAssignmentDragMode}
-                          toUtcDay={toUtcDay}
-                          formatTooltipDate={formatTooltipDate}
-                          assignmentTooltipCacheRef={assignmentTooltipCacheRef}
-                          handleAssignmentBarHover={handleAssignmentBarHover}
-                          clearAssignmentBarHover={clearAssignmentBarHover}
-                          beginAssignmentDrag={beginAssignmentDrag}
-                          vacationsByEmployeeId={vacationsByEmployeeId}
-                          isoToInputDate={isoToInputDate}
                           highlightedEmployeeId={highlightedBenchEmployeeId || undefined}
-                          filterEmployeeId={filterBenchEmployeeId || undefined}
                           filterEmployeeIds={filterBenchDepartmentName ? filteredEmployeeIds : undefined}
                         />
                       ) : null}

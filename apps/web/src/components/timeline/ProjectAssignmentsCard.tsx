@@ -32,7 +32,7 @@ type HoverAssignmentDragMode = {
   mode: 'move' | 'resize-start' | 'resize-end';
 };
 
-type ProjectAssignmentsCardProps = {
+type AssignmentTracksProps = {
   t: Record<string, string>;
   detail: ProjectDetail;
   selectedYear: number;
@@ -40,13 +40,9 @@ type ProjectAssignmentsCardProps = {
   editable: boolean;
   dayStep: string;
   calendarSegments: Array<{ key: string; left: string; width: string; kind: 'weekend' | 'holiday' }>;
-  calendarDayByIso: Map<string, CalendarDayItem>;
   todayPosition: string | null;
   assignmentStyle: (startDate: string, endDate: string) => { left: string; width: string };
   employeeRoleColorById: Map<string, string>;
-  employeeRoleLabelById: Map<string, string>;
-  employeeDepartmentColorById: Map<string, string>;
-  onDeleteAssignment: (projectId: string, assignmentId: string) => Promise<void>;
   onUpdateAssignmentLoad: (
     projectId: string,
     assignmentId: string,
@@ -77,9 +73,16 @@ type ProjectAssignmentsCardProps = {
   ) => void;
   vacationsByEmployeeId: Map<string, Array<{ startDate: string; endDate: string }>>;
   isoToInputDate: (value: string) => string;
-  highlightedEmployeeId?: string;
   filterEmployeeId?: string;
   filterEmployeeIds?: string[];
+};
+
+type ProjectAssignmentsCardProps = AssignmentTracksProps & {
+  calendarDayByIso: Map<string, CalendarDayItem>;
+  employeeRoleLabelById: Map<string, string>;
+  employeeDepartmentColorById: Map<string, string>;
+  onDeleteAssignment: (projectId: string, assignmentId: string) => Promise<void>;
+  highlightedEmployeeId?: string;
 };
 
 type CurvePoint = {
@@ -99,7 +102,7 @@ function EmployeeName({ fullName }: { fullName: string }) {
   );
 }
 
-export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
+function useAssignmentTracks(props: AssignmentTracksProps) {
   const {
     t,
     detail,
@@ -108,13 +111,9 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     editable,
     dayStep,
     calendarSegments,
-    calendarDayByIso,
     todayPosition,
     assignmentStyle,
     employeeRoleColorById,
-    employeeRoleLabelById,
-    employeeDepartmentColorById,
-    onDeleteAssignment,
     onUpdateAssignmentLoad,
     assignmentDragState,
     resolveAssignmentDragDates,
@@ -128,7 +127,6 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     beginAssignmentDrag,
     vacationsByEmployeeId,
     isoToInputDate,
-    highlightedEmployeeId,
     filterEmployeeId,
     filterEmployeeIds,
   } = props;
@@ -503,78 +501,6 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     };
   }, [onUpdateAssignmentLoad]);
 
-  const actualHoursByAssignmentId = useMemo(() => {
-    const result = new Map<string, { actualHours: number; lostHours: number }>();
-
-    const toUtcDay = (value: Date) => new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
-    const formatIso = (value: Date) => toUtcDay(value).toISOString().slice(0, 10);
-    const isWeekendByDate = (value: Date) => {
-      const day = value.getUTCDay();
-      return day === 0 || day === 6;
-    };
-
-    for (const assignment of sortedAssignments) {
-      const assignmentStart = toUtcDay(new Date(assignment.assignmentStartDate));
-      const assignmentEnd = toUtcDay(new Date(assignment.assignmentEndDate));
-      if (assignmentEnd < assignmentStart) {
-        result.set(assignment.id, { actualHours: 0, lostHours: 0 });
-        continue;
-      }
-      const effectiveLoadProfile = effectiveLoadProfileByAssignmentId.get(assignment.id);
-      const resolveLoadPercent = createAssignmentLoadPercentResolver(
-        effectiveLoadProfile
-          ? {
-              ...assignment,
-              loadProfile: effectiveLoadProfile,
-            }
-          : assignment,
-      );
-
-      const fixedDailyHours = assignment.plannedHoursPerDay !== null ? Number(assignment.plannedHoursPerDay) : null;
-      if (fixedDailyHours !== null && (!Number.isFinite(fixedDailyHours) || fixedDailyHours <= 0)) {
-        result.set(assignment.id, { actualHours: 0, lostHours: 0 });
-        continue;
-      }
-
-      const vacations = vacationsByEmployeeId.get(assignment.employeeId) ?? [];
-      const vacationRanges = vacations.map((vacation) => ({
-        start: toUtcDay(new Date(vacation.startDate)),
-        end: toUtcDay(new Date(vacation.endDate)),
-      }));
-
-      let totalHours = 0;
-      let plannedHours = 0;
-      const cursor = new Date(assignmentStart);
-      while (cursor <= assignmentEnd) {
-        const isoDate = formatIso(cursor);
-        const calendarDay = calendarDayByIso.get(isoDate);
-        const isWorkingDay = calendarDay ? calendarDay.isWorkingDay : !isWeekendByDate(cursor);
-
-        if (isWorkingDay) {
-          const dailyHours = fixedDailyHours !== null ? fixedDailyHours : (STANDARD_DAY_HOURS * resolveLoadPercent(cursor)) / 100;
-          if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
-            cursor.setUTCDate(cursor.getUTCDate() + 1);
-            continue;
-          }
-          plannedHours += dailyHours;
-          const onVacation = vacationRanges.some((range) => cursor >= range.start && cursor <= range.end);
-          if (!onVacation) {
-            totalHours += dailyHours;
-          }
-        }
-
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
-      }
-
-      result.set(assignment.id, {
-        actualHours: Number(totalHours.toFixed(2)),
-        lostHours: Number(Math.max(0, plannedHours - totalHours).toFixed(2)),
-      });
-    }
-
-    return result;
-  }, [calendarDayByIso, effectiveLoadProfileByAssignmentId, sortedAssignments, vacationsByEmployeeId]);
-
   const renderCurve = (assignment: ProjectDetail['assignments'][number]) => {
     const sourceCurvePoints =
       curveDraftByAssignmentId[assignment.id] ??
@@ -647,6 +573,231 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
       </svg>
     );
   };
+
+  const renderTracks = (assignment: ProjectDetail['assignments'][number]) => (
+    <>
+      <div className={columnStep ? "assignment-track column-track" : "assignment-track"}>
+        {calendarSegments.map((segment) => (
+          <span
+            key={`${assignment.id}-segment-${segment.key}`}
+            className={`calendar-day-segment ${segment.kind === 'holiday' ? 'holiday' : 'weekend'}`}
+            style={{ left: segment.left, width: segment.width }}
+          />
+        ))}
+        <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
+        {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
+        {(() => {
+          const dragPreview =
+            assignmentDragState && assignmentDragState.assignmentId === assignment.id
+              ? resolveAssignmentDragDates(assignmentDragState)
+              : null;
+          const pendingPreview =
+            pendingAssignmentPreview && pendingAssignmentPreview.assignmentId === assignment.id
+              ? pendingAssignmentPreview
+              : null;
+          const preview = dragPreview ?? pendingPreview;
+          const startIso = preview?.nextStart.toISOString() ?? assignment.assignmentStartDate;
+          const endIso = preview?.nextEnd.toISOString() ?? assignment.assignmentEndDate;
+          const assignmentTooltipMode =
+            assignmentDragState && assignmentDragState.assignmentId === assignment.id
+              ? assignmentDragState.mode
+              : hoverAssignmentDragMode &&
+                  hoverAssignmentDragMode.projectId === detail.id &&
+                  hoverAssignmentDragMode.assignmentId === assignment.id
+                ? hoverAssignmentDragMode.mode
+                : null;
+          const assignmentTooltipStart = preview?.nextStart ?? toUtcDay(new Date(assignment.assignmentStartDate));
+          const assignmentTooltipEnd = preview?.nextEnd ?? toUtcDay(new Date(assignment.assignmentEndDate));
+          const assignmentTooltipText =
+            assignmentTooltipMode === 'resize-start'
+              ? formatTooltipDate(assignmentTooltipStart)
+              : assignmentTooltipMode === 'resize-end'
+                ? formatTooltipDate(assignmentTooltipEnd)
+                : assignmentTooltipMode === 'move'
+                  ? `${formatTooltipDate(assignmentTooltipStart)} - ${formatTooltipDate(assignmentTooltipEnd)}`
+                  : '';
+          const assignmentTooltipKey = `${detail.id}:${assignment.id}`;
+          if (assignmentTooltipMode) {
+            assignmentTooltipCacheRef.current.set(assignmentTooltipKey, {
+              mode: assignmentTooltipMode,
+              text: assignmentTooltipText,
+            });
+          }
+          const cachedAssignmentTooltip = assignmentTooltipCacheRef.current.get(assignmentTooltipKey);
+          const displayAssignmentTooltipMode =
+            assignmentTooltipMode ?? cachedAssignmentTooltip?.mode ?? 'move';
+          const displayAssignmentTooltipText = assignmentTooltipMode
+            ? assignmentTooltipText
+            : (cachedAssignmentTooltip?.text ?? '');
+
+          const periodStyle = assignmentStyle(startIso, endIso);
+          const startDrag = (event: ReactMouseEvent, mode: AssignmentDragState['mode']) => {
+            if (!editable || pendingPreview || savingCurveByAssignmentIdRef.current[assignment.id]) return;
+            beginAssignmentDrag(event, detail.id, assignment.id, assignment.assignmentStartDate, assignment.assignmentEndDate, mode);
+          };
+
+          return (
+            <>
+              {columnStep ? (
+                <AssignmentColumns
+                  key={selectedYear + '-' + columnStep}
+                  source={preview ? previewColumnRange(assignment, preview.nextStart, preview.nextEnd) : assignment}
+                  year={selectedYear}
+                  step={columnStep}
+                  color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
+                  editable={editable && !preview}
+                  formatDate={formatTooltipDate}
+                  save={async change => {
+                    if (savingCurveByAssignmentIdRef.current[assignment.id]) return false;
+                    savingCurveByAssignmentIdRef.current[assignment.id] = true;
+                    try {
+                      return await onUpdateAssignmentLoad(detail.id, assignment.id, change);
+                    } finally {
+                      delete savingCurveByAssignmentIdRef.current[assignment.id];
+                    }
+                  }}
+                />
+              ) : (
+                <span
+                  ref={bindAssignmentBarNode(assignment.id)}
+                  data-assignment-id={assignment.id}
+                  className="assignment-bar"
+                  style={periodStyle}
+                >
+                  {renderCurve(assignment)}
+                </span>
+              )}
+              {editable && (
+                <PeriodControl
+                  kind="assignment"
+                  state={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
+                  style={periodStyle}
+                  tooltipMode={displayAssignmentTooltipMode}
+                  tooltipVisible={!!assignmentTooltipMode}
+                  tooltipText={displayAssignmentTooltipText}
+                  onHover={event => handleAssignmentBarHover(event, detail.id, assignment.id)}
+                  onLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
+                  onDrag={startDrag}
+                />
+              )}
+            </>
+          );
+        })()}
+      </div>
+      <div className="assignment-vacation-track">
+        <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
+        {(vacationsByEmployeeId.get(assignment.employeeId) ?? []).map((vacation, index) => (
+          <span
+            key={`${assignment.id}-vacation-${index}`}
+            className="timeline-inline-tooltip-anchor assignment-vacation-tooltip-anchor"
+            style={assignmentStyle(vacation.startDate, vacation.endDate)}
+          >
+            <span className="assignment-vacation-bar" style={{ left: '0', width: '100%' }} />
+            <span className="timeline-inline-tooltip" role="tooltip">
+              {isoToInputDate(vacation.startDate)} {t.fromTo} {isoToInputDate(vacation.endDate)}
+            </span>
+          </span>
+        ))}
+      </div>
+    </>
+  );
+
+  return { sortedAssignments, renderTracks, effectiveLoadProfileByAssignmentId };
+}
+
+export function EmployeeProjectCard(props: AssignmentTracksProps & { filterEmployeeId: string }) {
+  const { detail, t } = props;
+  const { sortedAssignments, renderTracks } = useAssignmentTracks(props);
+  const title = detail.code + ' · ' + detail.name;
+  return (
+    <section className="employee-project-card" aria-label={title}>
+      <strong className="employee-project-title" data-tooltip={title}>{title}</strong>
+      {sortedAssignments.length === 0 && <span className="muted">{t.noAssignments}</span>}
+      {sortedAssignments.map(assignment => (
+        <div className="assignment-item" key={assignment.id} data-plan-target={'a:' + assignment.id}>
+          {renderTracks(assignment)}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
+  const { t, detail, calendarDayByIso, vacationsByEmployeeId, employeeRoleLabelById,
+    employeeDepartmentColorById, onDeleteAssignment, highlightedEmployeeId } = props;
+  const { sortedAssignments, renderTracks, effectiveLoadProfileByAssignmentId } = useAssignmentTracks(props);
+
+  const actualHoursByAssignmentId = useMemo(() => {
+    const result = new Map<string, { actualHours: number; lostHours: number }>();
+
+    const toUtcDay = (value: Date) => new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+    const formatIso = (value: Date) => toUtcDay(value).toISOString().slice(0, 10);
+    const isWeekendByDate = (value: Date) => {
+      const day = value.getUTCDay();
+      return day === 0 || day === 6;
+    };
+
+    for (const assignment of sortedAssignments) {
+      const assignmentStart = toUtcDay(new Date(assignment.assignmentStartDate));
+      const assignmentEnd = toUtcDay(new Date(assignment.assignmentEndDate));
+      if (assignmentEnd < assignmentStart) {
+        result.set(assignment.id, { actualHours: 0, lostHours: 0 });
+        continue;
+      }
+      const effectiveLoadProfile = effectiveLoadProfileByAssignmentId.get(assignment.id);
+      const resolveLoadPercent = createAssignmentLoadPercentResolver(
+        effectiveLoadProfile
+          ? {
+              ...assignment,
+              loadProfile: effectiveLoadProfile,
+            }
+          : assignment,
+      );
+
+      const fixedDailyHours = assignment.plannedHoursPerDay !== null ? Number(assignment.plannedHoursPerDay) : null;
+      if (fixedDailyHours !== null && (!Number.isFinite(fixedDailyHours) || fixedDailyHours <= 0)) {
+        result.set(assignment.id, { actualHours: 0, lostHours: 0 });
+        continue;
+      }
+
+      const vacations = vacationsByEmployeeId.get(assignment.employeeId) ?? [];
+      const vacationRanges = vacations.map((vacation) => ({
+        start: toUtcDay(new Date(vacation.startDate)),
+        end: toUtcDay(new Date(vacation.endDate)),
+      }));
+
+      let totalHours = 0;
+      let plannedHours = 0;
+      const cursor = new Date(assignmentStart);
+      while (cursor <= assignmentEnd) {
+        const isoDate = formatIso(cursor);
+        const calendarDay = calendarDayByIso.get(isoDate);
+        const isWorkingDay = calendarDay ? calendarDay.isWorkingDay : !isWeekendByDate(cursor);
+
+        if (isWorkingDay) {
+          const dailyHours = fixedDailyHours !== null ? fixedDailyHours : (STANDARD_DAY_HOURS * resolveLoadPercent(cursor)) / 100;
+          if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
+            cursor.setUTCDate(cursor.getUTCDate() + 1);
+            continue;
+          }
+          plannedHours += dailyHours;
+          const onVacation = vacationRanges.some((range) => cursor >= range.start && cursor <= range.end);
+          if (!onVacation) {
+            totalHours += dailyHours;
+          }
+        }
+
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+
+      result.set(assignment.id, {
+        actualHours: Number(totalHours.toFixed(2)),
+        lostHours: Number(Math.max(0, plannedHours - totalHours).toFixed(2)),
+      });
+    }
+
+    return result;
+  }, [calendarDayByIso, effectiveLoadProfileByAssignmentId, sortedAssignments, vacationsByEmployeeId]);
 
   return (
     <section className="project-card">
@@ -724,129 +875,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     <Icon name="x" />
                 </span>
               </div>
-              <div className={columnStep ? "assignment-track column-track" : "assignment-track"}>
-                {calendarSegments.map((segment) => (
-                  <span
-                    key={`${assignment.id}-segment-${segment.key}`}
-                    className={`calendar-day-segment ${segment.kind === 'holiday' ? 'holiday' : 'weekend'}`}
-                    style={{ left: segment.left, width: segment.width }}
-                  />
-                ))}
-                <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
-                {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-                {(() => {
-                  const dragPreview =
-                    assignmentDragState && assignmentDragState.assignmentId === assignment.id
-                      ? resolveAssignmentDragDates(assignmentDragState)
-                      : null;
-                  const pendingPreview =
-                    pendingAssignmentPreview && pendingAssignmentPreview.assignmentId === assignment.id
-                      ? pendingAssignmentPreview
-                      : null;
-                  const preview = dragPreview ?? pendingPreview;
-                  const startIso = preview?.nextStart.toISOString() ?? assignment.assignmentStartDate;
-                  const endIso = preview?.nextEnd.toISOString() ?? assignment.assignmentEndDate;
-                  const assignmentTooltipMode =
-                    assignmentDragState && assignmentDragState.assignmentId === assignment.id
-                      ? assignmentDragState.mode
-                      : hoverAssignmentDragMode &&
-                          hoverAssignmentDragMode.projectId === detail.id &&
-                          hoverAssignmentDragMode.assignmentId === assignment.id
-                        ? hoverAssignmentDragMode.mode
-                        : null;
-                  const assignmentTooltipStart = preview?.nextStart ?? toUtcDay(new Date(assignment.assignmentStartDate));
-                  const assignmentTooltipEnd = preview?.nextEnd ?? toUtcDay(new Date(assignment.assignmentEndDate));
-                  const assignmentTooltipText =
-                    assignmentTooltipMode === 'resize-start'
-                      ? formatTooltipDate(assignmentTooltipStart)
-                      : assignmentTooltipMode === 'resize-end'
-                        ? formatTooltipDate(assignmentTooltipEnd)
-                        : assignmentTooltipMode === 'move'
-                          ? `${formatTooltipDate(assignmentTooltipStart)} - ${formatTooltipDate(assignmentTooltipEnd)}`
-                          : '';
-                  const assignmentTooltipKey = `${detail.id}:${assignment.id}`;
-                  if (assignmentTooltipMode) {
-                    assignmentTooltipCacheRef.current.set(assignmentTooltipKey, {
-                      mode: assignmentTooltipMode,
-                      text: assignmentTooltipText,
-                    });
-                  }
-                  const cachedAssignmentTooltip = assignmentTooltipCacheRef.current.get(assignmentTooltipKey);
-                  const displayAssignmentTooltipMode =
-                    assignmentTooltipMode ?? cachedAssignmentTooltip?.mode ?? 'move';
-                  const displayAssignmentTooltipText = assignmentTooltipMode
-                    ? assignmentTooltipText
-                    : (cachedAssignmentTooltip?.text ?? '');
-
-                  const periodStyle = assignmentStyle(startIso, endIso);
-                  const startDrag = (event: ReactMouseEvent, mode: AssignmentDragState['mode']) => {
-                    if (!editable || pendingPreview || savingCurveByAssignmentIdRef.current[assignment.id]) return;
-                    beginAssignmentDrag(event, detail.id, assignment.id, assignment.assignmentStartDate, assignment.assignmentEndDate, mode);
-                  };
-
-                  return (
-                    <>
-                      {columnStep ? (
-                        <AssignmentColumns
-                          key={selectedYear + '-' + columnStep}
-                          source={preview ? previewColumnRange(assignment, preview.nextStart, preview.nextEnd) : assignment}
-                          year={selectedYear}
-                          step={columnStep}
-                          color={employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A'}
-                          editable={editable && !preview}
-                          formatDate={formatTooltipDate}
-                          save={async change => {
-                            if (savingCurveByAssignmentIdRef.current[assignment.id]) return false;
-                            savingCurveByAssignmentIdRef.current[assignment.id] = true;
-                            try {
-                              return await onUpdateAssignmentLoad(detail.id, assignment.id, change);
-                            } finally {
-                              delete savingCurveByAssignmentIdRef.current[assignment.id];
-                            }
-                          }}
-                        />
-                      ) : (
-                        <span
-                          ref={bindAssignmentBarNode(assignment.id)}
-                          data-assignment-id={assignment.id}
-                          className="assignment-bar"
-                          style={periodStyle}
-                        >
-                          {renderCurve(assignment)}
-                        </span>
-                      )}
-                      {editable && (
-                        <PeriodControl
-                          kind="assignment"
-                          state={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
-                          style={periodStyle}
-                          tooltipMode={displayAssignmentTooltipMode}
-                          tooltipVisible={!!assignmentTooltipMode}
-                          tooltipText={displayAssignmentTooltipText}
-                          onHover={event => handleAssignmentBarHover(event, detail.id, assignment.id)}
-                          onLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
-                          onDrag={startDrag}
-                        />
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-              <div className="assignment-vacation-track">
-                <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
-                {(vacationsByEmployeeId.get(assignment.employeeId) ?? []).map((vacation, index) => (
-                  <span
-                    key={`${assignment.id}-vacation-${index}`}
-                    className="timeline-inline-tooltip-anchor assignment-vacation-tooltip-anchor"
-                    style={assignmentStyle(vacation.startDate, vacation.endDate)}
-                  >
-                    <span className="assignment-vacation-bar" style={{ left: '0', width: '100%' }} />
-                    <span className="timeline-inline-tooltip" role="tooltip">
-                      {isoToInputDate(vacation.startDate)} {t.fromTo} {isoToInputDate(vacation.endDate)}
-                    </span>
-                  </span>
-                ))}
-              </div>
+              {renderTracks(assignment)}
             </div>
           ))
         )}
