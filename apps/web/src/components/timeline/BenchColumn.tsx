@@ -1,6 +1,10 @@
-import { toInitials } from '../initials';
 import type { CSSProperties } from 'react';
 import { Icon } from '../Icon';
+
+function benchName(fullName: string) {
+  const [surname, name] = fullName.trim().split(/\s+/);
+  return name ? name[0].toUpperCase() + '.' + surname : surname;
+}
 
 type BenchMember = {
   id: string;
@@ -85,6 +89,7 @@ export function BenchColumn(props: BenchColumnProps) {
                     key={member.id}
                     className={isActive ? 'bench-member active' : 'bench-member'}
                     draggable={canDragMembers}
+                    aria-label={member.fullName}
                     title={`${member.fullName}${member.grade ? ` · ${member.grade}` : ''} · ${member.roleName} · ${member.annualLoadPercent}%`}
                     onClick={() => onToggleEmployeeFilter(member.id)}
                     onMouseEnter={() => onHoverEmployee(member.id)}
@@ -96,7 +101,7 @@ export function BenchColumn(props: BenchColumnProps) {
                     onDragEnd={onMemberDragEnd}
                   >
                     <span className="bench-member-head">
-                      <strong>{toInitials(member.fullName)}</strong>
+                      <strong>{benchName(member.fullName)}</strong>
                       <span className="bench-member-load-wrap">
                         <span className="bench-member-load">{`${member.annualLoadPercent}%`}</span>
                         {isSelected ? (
