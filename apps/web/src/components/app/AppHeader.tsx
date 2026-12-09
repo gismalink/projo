@@ -2,6 +2,7 @@ import { CompanyItem } from '../../api/client';
 import { ChangeEvent } from 'react';
 import { LANGUAGE_OPTIONS } from '../../pages/app-i18n';
 import { Lang } from '../../pages/app-types';
+import { PlanPresence } from './PlanPresence';
 import { Icon } from '../Icon';
 import { TooltipPortal } from '../TooltipPortal';
 
@@ -15,6 +16,9 @@ type AppHeaderProps = {
   activeTab: string;
   isProjectHomeOpen: boolean;
   currentProjectName: string;
+  workspaceId: string;
+  resources: boolean;
+  onChangePlanView: (resources: boolean) => void;
   canViewParticipants: boolean;
   isOwner: boolean;
   activeCompanyId: string;
@@ -48,6 +52,9 @@ export function AppHeader({
   activeTab,
   isProjectHomeOpen,
   currentProjectName,
+  workspaceId,
+  resources,
+  onChangePlanView,
   canViewParticipants,
   isOwner,
   activeCompanyId,
@@ -72,8 +79,9 @@ export function AppHeader({
   onToggleAccountModal,
   onChangeLang,
 }: AppHeaderProps) {
+  const planOpen = token && activeTab === 'timeline' && !isProjectHomeOpen;
   return (
-    <div className="section-header">
+    <div className={planOpen ? 'section-header plan-header' : 'section-header'}>
       <div>
         {token && headerActiveTab === 'timeline' && !headerIsProjectHomeOpen ? (
           <div className="project-top-panel">
@@ -192,7 +200,18 @@ export function AppHeader({
           <h1>{t.appTitle}</h1>
         )}
       </div>
+      {planOpen && (
+        <nav className="resource-navigation" aria-label="Представление плана">
+          <button type="button" className={resources ? 'tab' : 'tab active'} aria-pressed={!resources} onClick={() => onChangePlanView(false)}>
+            Таймлайн
+          </button>
+          <button type="button" className={resources ? 'tab active' : 'tab'} aria-pressed={resources} onClick={() => onChangePlanView(true)}>
+            Ресурсный план
+          </button>
+        </nav>
+      )}
       <div className="header-controls">
+        {planOpen && <PlanPresence key={workspaceId} token={token} t={t} />}
         {token && canUseCompanyAdminTabs ? (
           <>
             <button

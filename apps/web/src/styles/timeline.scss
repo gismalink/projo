@@ -2,52 +2,6 @@
 @use './responsive' as responsive;
 @use './variables' as vars;
 
-.resource-navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin: 0.75rem 0;
-  align-items: center;
-}
-
-.plan-presence {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0 0 0 auto;
-  padding: 2px 4px 3px 0;
-  list-style: none;
-
-  li {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 33px;
-    height: 33px;
-    border-radius: 50%;
-    color: #fff;
-    font-size: 0.75rem;
-    font-weight: 700;
-    cursor: default;
-  }
-}
-
-.plan-presence-role {
-  position: absolute;
-  right: -4px;
-  bottom: -3px;
-  display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  color: #263648;
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--ios-border);
-  pointer-events: none;
-}
-
 // Keep the full-size year scale when there is room for both side columns.
 .container:has(.timeline-layout) {
   --employee-width: 12.5rem;
@@ -1164,6 +1118,8 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-summary {
+  align-items: flex-start;
+  align-self: start;
   justify-content: flex-end;
 }
 
@@ -1205,7 +1161,8 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   max-width: var(--employee-width);
   min-height: 1.875rem;
   grid-template-columns: 3.8rem minmax(0, 1fr);
-  align-items: center;
+  align-self: start;
+  align-items: start;
   gap: 0.35rem;
   padding-right: 0.5rem;
 }

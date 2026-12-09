@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useState, lazy, Suspense } from 'react';
+import { Dispatch, SetStateAction, lazy, Suspense } from 'react';
 import { AdminOverviewResponse, api, GradeItem } from '../../api/client';
 import { DEFAULT_EMPLOYEE_STATUS, DEFAULT_VACATION_TYPE } from '../../constants/app.constants';
 import { DEFAULT_DATE_INPUTS } from '../../constants/seed-defaults.constants';
@@ -13,7 +13,6 @@ import { ProjectModal } from '../modals/ProjectModal';
 import { InstructionTab } from '../InstructionTab';
 import { PersonnelTab } from '../personnel/PersonnelTab';
 import { RolesTab } from '../roles/RolesTab';
-import { PlanPresence } from './PlanPresence';
 import { TimelineTab } from '../timeline/TimelineTab';
 
 const ResourcePanel = lazy(async () => ({
@@ -22,6 +21,7 @@ const ResourcePanel = lazy(async () => ({
 
 type CompanyTabsContentProps = {
   app: ReturnType<typeof useAppData>;
+  resources: boolean;
   t: Record<string, string>;
   locale: string;
   months: string[];
@@ -40,6 +40,7 @@ type CompanyTabsContentProps = {
 
 export function CompanyTabsContent({
   app,
+  resources,
   t,
   locale,
   months,
@@ -55,7 +56,6 @@ export function CompanyTabsContent({
   isAdminOverviewLoading,
   handleCreateDefaultGrades,
 }: CompanyTabsContentProps) {
-  const [resources,setResources]=useState(false);
   return (
     <>
       {canUseCompanyAdminTabs && app.activeTab === 'personnel' ? (
@@ -240,16 +240,6 @@ export function CompanyTabsContent({
         <AdminUsersTable t={t} adminOverview={adminOverview} isLoading={isAdminOverviewLoading} />
       ) : null}
 
-      {app.activeTab === 'timeline' && app.token && (
-        <nav className="resource-navigation" aria-label="Представление плана">
-          <button type="button" className={resources ? 'tab' : 'tab active'} aria-pressed={!resources} onClick={()=>{
-            setResources(false);
-            if(resources && app.token)void app.refreshData(app.token,app.selectedYear).catch(e=>app.pushToast(e.message));
-          }}>Таймлайн</button>
-          <button type="button" className={resources ? 'tab active' : 'tab'} aria-pressed={resources} onClick={()=>setResources(true)}>Ресурсный план</button>
-          <PlanPresence key={app.currentWorkspaceId} token={app.token} t={t} />
-        </nav>
-      )}
       {app.activeTab === 'timeline' && resources && app.token && (
         <Suspense fallback={<p>Загрузка ресурсного плана…</p>}>
           <ResourcePanel key={app.token} token={app.token} year={app.selectedYear} onYearChange={app.setSelectedYear} departments={app.departments} roles={app.roles} t={t} />

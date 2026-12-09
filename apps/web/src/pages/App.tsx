@@ -67,6 +67,19 @@ export function App() {
   });
 
   const { isProjectHomeOpen, setIsProjectHomeOpen } = app;
+  const [resources, setResources] = useState(false);
+  useEffect(() => {
+    setResources(false);
+  }, [app.currentWorkspaceId, isProjectHomeOpen]);
+
+  const changePlanView = (nextResources: boolean) => {
+    if (resources === nextResources) return;
+    setResources(nextResources);
+    if (!nextResources && app.token) {
+      void app.refreshData(app.token, app.selectedYear).catch(error => app.pushToast(error.message));
+    }
+  };
+
   const bootstrapping = useRef(false);
   const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: string } | null>(null);
 
@@ -493,6 +506,9 @@ export function App() {
         activeTab={app.activeTab}
         isProjectHomeOpen={isProjectHomeOpen}
         currentProjectName={currentProjectName}
+        workspaceId={app.currentWorkspaceId}
+        resources={resources}
+        onChangePlanView={changePlanView}
         canViewParticipants={canViewParticipants}
         isOwner={isOwner}
         activeCompanyId={app.activeCompanyId}
@@ -632,6 +648,7 @@ export function App() {
           {!isProjectHomeOpen ? (
             <CompanyTabsContent
               app={app}
+              resources={resources}
               t={t}
               locale={locale}
               months={MONTHS_BY_LANG[lang]}
