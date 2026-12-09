@@ -853,8 +853,8 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .project-fact-tooltip-anchor {
   position: absolute;
-  top: 24px;
-  height: 5px;
+  bottom: 0;
+  height: 3px;
   border-radius: 999px;
   z-index: 2;
 }
@@ -1022,7 +1022,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .track.project-track {
-  --project-handle-size: 8px;
+  height: 30px;
   border-radius: 0;
   background: transparent;
   overflow: visible;
@@ -1081,24 +1081,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   z-index: 2;
   pointer-events: none;
   border-radius: 99px;
-}
-
-.bar {
-  position: absolute;
-  top: 4px;
-  height: 22px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, #2a9dff 0%, var(--ios-accent) 100%);
-  color: #fff;
-  font-size: 0.74rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0 0.5rem;
-  z-index: 3;
 }
 
 .assignment-item .project-plan-tooltip {
@@ -1246,9 +1228,6 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .assignment-track {
   position: relative;
   height: 30px;
-  // Keep the 10px grips clear of the 0% curve points in both modes.
-  --period-space: 9px;
-  margin-bottom: var(--period-space);
   border-radius: 0;
   border: none;
   background: transparent;
@@ -1393,7 +1372,13 @@ button.assignment-column-add {
   }
 }
 
-.assignment-period {
+.assignment-track,
+.track.project-track {
+  --period-space: 9px;
+  margin-bottom: var(--period-space);
+}
+
+.period-control {
   container: period / inline-size;
   position: absolute;
   top: calc(100% + var(--period-space) - 10px);
@@ -1418,8 +1403,8 @@ button.assignment-column-add {
     border-radius: 3px;
   }
 
-  .assignment-plan-handle.left,
-  .assignment-plan-handle.right {
+  .period-handle.left,
+  .period-handle.right {
     background: currentColor;
     border: 1px solid white;
     box-shadow: none;
@@ -1427,23 +1412,24 @@ button.assignment-column-add {
     width: 10px;
   }
 
-  .assignment-plan-handle.left { left: -5px; }
-  .assignment-plan-handle.right { right: -5px; }
-  .assignment-plan-handle.center { inset-inline: 0; z-index: 4; }
+  .period-handle.left { left: -5px; }
+  .period-handle.right { right: -5px; }
+  .period-handle.center { inset-inline: 0; z-index: 4; }
 
   .project-plan-tooltip { top: -54px; }
 }
 
-// Separate the grips when the entire assignment is shorter than two handles.
+// Separate the grips when the period is shorter than two handles.
 @container period (width < 22px) {
-  .assignment-period .assignment-plan-handle.left { left: -12px; }
-  .assignment-period .assignment-plan-handle.right { right: -12px; }
-  .assignment-period .assignment-plan-handle.center { inset-inline: -2px; }
+  .period-control .period-handle.left { left: -12px; }
+  .period-control .period-handle.right { right: -12px; }
+  .period-control .period-handle.center { inset-inline: -2px; }
 }
 
+.timeline-row:hover .project-period,
 .assignment-item:hover .assignment-period,
-.assignment-period[data-state="dragging"],
-.assignment-period[data-state="saving"] {
+.period-control[data-state="dragging"],
+.period-control[data-state="saving"] {
   opacity: 1;
 }
 
@@ -1608,16 +1594,53 @@ button.assignment-column-add {
   font-weight: 700;
 }
 
-.bar.project-plan-bar {
-  padding: 0;
-  top: 0;
-  bottom: 0;
-  height: auto;
+.project-plan-bar {
   position: absolute;
-  border-radius: 0;
-  overflow: visible;
-  background: rgba(120, 120, 128, 0.28);
-  color: var(--ios-text-secondary);
+  inset-block: 0;
+  background: rgba(120, 120, 128, 0.18);
+  pointer-events: none;
+}
+
+.project-share {
+  container: share / inline-size;
+  position: absolute;
+  top: 0;
+  bottom: 3px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+
+.project-share-fill {
+  position: absolute;
+  inset: auto 1px 0;
+  background: rgba(0, 122, 255, 0.3);
+  pointer-events: none;
+}
+
+.project-share-value {
+  position: relative;
+  color: #102b46;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@container share (width < 42px) {
+  .project-share-value {
+    font-size: 8px;
+    writing-mode: vertical-rl;
+  }
+}
+
+@container share (width < 9px) {
+  .project-share-value { display: none; }
+  .project-share-fill { inset-inline: 0; }
 }
 
 .project-plan-tooltip {
@@ -1659,52 +1682,6 @@ button.assignment-column-add {
 .project-plan-tooltip.edge-right {
   right: 0;
 }
-
-.project-plan-handle.left,
-.project-plan-handle.right {
-  width: var(--project-handle-size, 10px);
-  background: transparent;
-}
-
-.project-plan-handle.left::after,
-.project-plan-handle.right::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  width: 2px;
-  border-radius: 999px;
-  background: rgba(60, 60, 67, 0.42);
-  opacity: 0.5;
-  transition: opacity 0.12s ease;
-}
-
-.project-plan-handle.left::after {
-  right: -1px;
-}
-
-.project-plan-handle.right::after {
-  left: -1px;
-}
-
-.bar.project-plan-bar:hover .project-plan-handle.left::after,
-.bar.project-plan-bar:hover .project-plan-handle.right::after {
-  opacity: 0.78;
-}
-
-.project-plan-handle.left {
-  left: calc(-1 * var(--project-handle-size, 10px));
-}
-
-.project-plan-handle.right {
-  right: calc(-1 * var(--project-handle-size, 10px));
-}
-
-.project-plan-handle.center {
-  left: 0;
-  right: 0;
-}
-
 
 @container timeline (max-width: 26rem) {
   .company-load-card {

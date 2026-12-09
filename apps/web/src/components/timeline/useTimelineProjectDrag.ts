@@ -160,15 +160,9 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
 
   const handlePlanBarHover = (event: ReactMouseEvent<HTMLElement>, row: ProjectTimelineRow) => {
     if (dragState) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const edgeWidth = 10;
-    let mode: 'move' | 'resize-start' | 'resize-end' = 'move';
-    if (x <= edgeWidth) {
-      mode = 'resize-start';
-    } else if (x >= rect.width - edgeWidth) {
-      mode = 'resize-end';
-    }
+    const handle = (event.target as HTMLElement).closest('.project-plan-handle');
+    const mode = handle?.classList.contains('left') ? 'resize-start'
+      : handle?.classList.contains('right') ? 'resize-end' : 'move';
     if (!hoverDragMode || hoverDragMode.projectId !== row.id || hoverDragMode.mode !== mode) {
       setHoverDragMode({ projectId: row.id, mode });
     }

@@ -1,3 +1,4 @@
+import { PeriodControl } from './PeriodControl';
 import { previewColumnRange } from './load-columns';
 import { AssignmentColumns } from './AssignmentColumns';
 import type { AssignmentLoadChange } from '../../api/client';
@@ -815,31 +816,17 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                         </span>
                       )}
                       {editable && (
-                        <span
-                          className="assignment-period"
-                          data-state={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
+                        <PeriodControl
+                          kind="assignment"
+                          state={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
                           style={periodStyle}
-                          onMouseMove={(event) => handleAssignmentBarHover(event, detail.id, assignment.id)}
-                          onMouseLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
-                        >
-                          <span
-                            className={
-                              displayAssignmentTooltipMode === 'resize-start'
-                                ? `project-plan-tooltip edge-left${assignmentTooltipMode ? ' visible' : ''}`
-                                : displayAssignmentTooltipMode === 'resize-end'
-                                  ? `project-plan-tooltip edge-right${assignmentTooltipMode ? ' visible' : ''}`
-                                  : displayAssignmentTooltipMode === 'move'
-                                    ? `project-plan-tooltip center${assignmentTooltipMode ? ' visible' : ''}`
-                                    : 'project-plan-tooltip center'
-                            }
-                            aria-hidden={assignmentTooltipMode ? undefined : true}
-                          >
-                            {displayAssignmentTooltipText}
-                          </span>
-                          <span className="assignment-plan-handle left" onMouseDown={event => startDrag(event, 'resize-start')} />
-                          <span className="assignment-plan-handle center" onMouseDown={event => startDrag(event, 'move')} />
-                          <span className="assignment-plan-handle right" onMouseDown={event => startDrag(event, 'resize-end')} />
-                        </span>
+                          tooltipMode={displayAssignmentTooltipMode}
+                          tooltipVisible={!!assignmentTooltipMode}
+                          tooltipText={displayAssignmentTooltipText}
+                          onHover={event => handleAssignmentBarHover(event, detail.id, assignment.id)}
+                          onLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
+                          onDrag={startDrag}
+                        />
                       )}
                     </>
                   );

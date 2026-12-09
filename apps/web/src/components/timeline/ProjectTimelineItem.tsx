@@ -1,4 +1,6 @@
-import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { PeriodControl } from './PeriodControl';
+import type { ProjectShare } from './project-load';
+import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode, memo, useEffect, useRef, useState } from 'react';
 import { ProjectDetail, ProjectTimelineRow } from '../../api/client';
 import { AUTOSAVE_DEBOUNCE_MS } from '../../constants/app.constants';
 import { Icon } from '../Icon';
@@ -17,6 +19,10 @@ function TooltipAnchor({ text, children, className }: { text: string; children: 
 type ProjectTimelineItemProps = {
   t: Record<string, string>;
   row: ProjectTimelineRow;
+  editable: boolean;
+  periodState: 'idle' | 'dragging' | 'saving';
+  shares: ProjectShare[];
+  dateFormatter: Intl.DateTimeFormat;
   rowIndex: number;
   rowCount: number;
   isExpanded: boolean;
@@ -59,6 +65,37 @@ type ProjectTimelineItemProps = {
   ) => void;
   children?: ReactNode;
 };
+
+const ProjectShares = memo(function ProjectShares({
+  shares, dateFormatter, label, start, end,
+}: Pick<ProjectTimelineItemProps, 'shares' | 'dateFormatter'> & { label: string; start: string; end: string }) {
+  const from = Date.parse(start.slice(0, 10));
+  const to = Date.parse(end.slice(0, 10));
+  return (
+    <>
+      {shares.map(period => {
+        const { percent, left, width } = period;
+        if (!percent && (period.end < from || period.start > to)) return null;
+        const range = period.start === period.end ? dateFormatter.format(period.start)
+          : dateFormatter.format(period.start) + ' – ' + dateFormatter.format(period.end);
+        const value = percent === null ? '—' : percent > 0 && percent < 0.1 ? '<0.1%' : Number(percent.toFixed(1)) + '%';
+        const tooltip = label + ' · ' + range + ' · ' + value;
+        return (
+          <span
+            key={period.start}
+            className="project-share"
+            style={{ left, width }}
+            data-tooltip={tooltip}
+            aria-label={tooltip}
+          >
+            <span className="project-share-fill" style={{ height: (percent ?? 0) + '%' }} />
+            <span className="project-share-value">{value}</span>
+          </span>
+        );
+      })}
+    </>
+  );
+});
 
 export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
   const {
@@ -410,42 +447,28 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
             </span>
           ) : null}
           {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-          <div
-            className="bar project-plan-bar"
-            style={style}
-            onMouseMove={(event) => onPlanBarHover(event, row)}
-            onMouseLeave={() => onClearPlanBarHover(row)}
-          >
-            <span
-              className={
-                displayTooltipMode === 'resize-start'
-                  ? `project-plan-tooltip edge-left${tooltipMode ? ' visible' : ''}`
-                  : displayTooltipMode === 'resize-end'
-                    ? `project-plan-tooltip edge-right${tooltipMode ? ' visible' : ''}`
-                    : displayTooltipMode === 'move'
-                      ? `project-plan-tooltip center${tooltipMode ? ' visible' : ''}`
-                      : 'project-plan-tooltip center'
-              }
-              aria-hidden={tooltipMode ? undefined : true}
-            >
-              {displayTooltipText}
-            </span>
-            <span
-              className="project-plan-handle left"
-              onDoubleClick={() => onFitPlan?.('left')}
-              onMouseDown={(event) => onBeginPlanDrag(event, row, 'resize-start')}
+          <div className="project-plan-bar" style={style} />
+          <ProjectShares
+            shares={props.shares}
+            start={row.startDate}
+            end={row.endDate}
+            dateFormatter={props.dateFormatter}
+            label={t.projectLoadShare}
+          />
+          {props.editable && (
+            <PeriodControl
+              kind="project"
+              style={style}
+              state={props.periodState}
+              tooltipMode={displayTooltipMode}
+              tooltipVisible={!!tooltipMode}
+              tooltipText={displayTooltipText}
+              onHover={event => onPlanBarHover(event, row)}
+              onLeave={() => onClearPlanBarHover(row)}
+              onDrag={(event, mode) => onBeginPlanDrag(event, row, mode)}
+              onFit={onFitPlan}
             />
-            <span
-              className="project-plan-handle center"
-              onDoubleClick={() => onFitPlan?.('both')}
-              onMouseDown={(event) => onBeginPlanDrag(event, row, 'move')}
-            />
-            <span
-              className="project-plan-handle right"
-              onDoubleClick={() => onFitPlan?.('right')}
-              onMouseDown={(event) => onBeginPlanDrag(event, row, 'resize-end')}
-            />
-          </div>
+          )}
         </div>
       </div>
 

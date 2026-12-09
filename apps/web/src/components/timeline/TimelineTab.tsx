@@ -1,3 +1,4 @@
+import { aggregateTimelineLoad } from './project-load';
 import type { AssignmentLoadChange } from '../../api/client';
 import { assignedRange, fitPlanDates, yearRangeStyle } from './year-range';
 import { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -230,7 +231,6 @@ export function TimelineTab(props: TimelineTabProps) {
     const yearStart = new Date(Date.UTC(selectedYear, 0, 1));
     const yearEnd = new Date(Date.UTC(selectedYear + 1, 0, 1));
     const days = Math.max(1, Math.floor((yearEnd.getTime() - yearStart.getTime()) / MS_PER_DAY));
-    const rawTotals = Array.from({ length: days }, () => 0);
 
     const isLoadBearingDay = (date: Date) => {
       const isoDate = date.toISOString().slice(0, 10);
@@ -257,28 +257,9 @@ export function TimelineTab(props: TimelineTabProps) {
       return isLoadBearingDay(currentDate);
     });
 
-    for (const assignment of assignments) {
-      if (filterEmployeeIdSet && !filterEmployeeIdSet.has(assignment.employeeId)) continue;
-      const resolveLoadPercent = createAssignmentLoadPercentResolver(assignment);
-
-      const start = new Date(assignment.assignmentStartDate);
-      const end = new Date(assignment.assignmentEndDate);
-      const effectiveStart = start < yearStart ? yearStart : start;
-      const effectiveEnd = end >= yearEnd ? new Date(yearEnd.getTime() - MS_PER_DAY) : end;
-      if (effectiveEnd < effectiveStart) continue;
-
-      const startIndex = Math.max(0, Math.floor((effectiveStart.getTime() - yearStart.getTime()) / MS_PER_DAY));
-      const endIndex = Math.min(days - 1, Math.floor((effectiveEnd.getTime() - yearStart.getTime()) / MS_PER_DAY));
-      for (let i = startIndex; i <= endIndex; i += 1) {
-        if (!loadBearingDayByIndex[i]) continue;
-        const currentDate = new Date(yearStart);
-        currentDate.setUTCDate(currentDate.getUTCDate() + i);
-        const loadPercent = resolveLoadPercent(currentDate);
-        if (!Number.isFinite(loadPercent) || loadPercent <= 0) continue;
-        rawTotals[i] += loadPercent;
-      }
-    }
-
+    const { rawTotals, addPeriod, projectShares, emptyShares } = aggregateTimelineLoad(
+      assignments, selectedYear, loadBearingDayByIndex, filterEmployeeIdSet,
+    );
     const employeeCapacity = Math.max(1, filterEmployeeIdSet ? filterEmployeeIdSet.size : employees.length);
     const dailyUtilization = rawTotals.map((value) => value / employeeCapacity);
 
@@ -287,6 +268,7 @@ export function TimelineTab(props: TimelineTabProps) {
     if (dragStepDays === 1) {
       values.push(...dailyUtilization);
       for (let dayIndex = 0; dayIndex < days; dayIndex += 1) {
+        addPeriod(dayIndex, dayIndex + 1);
         bars.push({
           left: `${((dayIndex / days) * 100).toFixed(6)}%`,
           width: `${(100 / days).toFixed(6)}%`,
@@ -326,6 +308,7 @@ export function TimelineTab(props: TimelineTabProps) {
         const value = bucket.count > 0 ? bucket.sum / bucket.count : 0;
         values.push(value);
 
+        addPeriod(bucket.startIndex, bucket.endIndex + 1);
         const mondayIndex = Math.floor((bucket.start.getTime() - yearStart.getTime()) / MS_PER_DAY);
         const fridayIndex = mondayIndex + 4;
         const clampedStartIndex = Math.max(0, mondayIndex);
@@ -354,6 +337,7 @@ export function TimelineTab(props: TimelineTabProps) {
         const avg = count > 0 ? sum / count : 0;
         values.push(avg);
 
+        addPeriod(startIndex, endIndex);
         const spanDays = Math.max(1, endIndex - startIndex);
         bars.push({
           left: `${((startIndex / days) * 100).toFixed(6)}%`,
@@ -368,7 +352,7 @@ export function TimelineTab(props: TimelineTabProps) {
     const avgSource =
       dragStepDays === 1 ? values.filter((_, dayIndex) => loadBearingDayByIndex[dayIndex]) : values;
     const avg = avgSource.length > 0 ? avgSource.reduce((sum, value) => sum + value, 0) / avgSource.length : 0;
-    return { values, bars, max, avg };
+    return { values, bars, max, avg, projectShares, emptyShares };
   }, [assignments, selectedYear, employees, dragStepDays, calendarDayByIso, filterBenchDepartmentName, filterBenchEmployeeId, months, t.unassignedDepartment]);
 
   const companyLoadTitle = useMemo(() => {
@@ -1115,6 +1099,10 @@ export function TimelineTab(props: TimelineTabProps) {
                       key={row.id}
                       t={t}
                       row={row}
+                      dateFormatter={tooltipDateFormatter}
+                      shares={companyLoad.projectShares.get(row.id) ?? companyLoad.emptyShares}
+                      editable={canManageTimeline}
+                      periodState={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
                       rowIndex={rowIndex}
                       rowCount={visibleTimelineRows.length}
                       isExpanded={isExpanded}
