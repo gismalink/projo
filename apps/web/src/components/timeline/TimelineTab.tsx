@@ -1171,6 +1171,7 @@ export function TimelineTab(props: TimelineTabProps) {
                       rowIndex={rowIndex}
                       rowCount={visibleTimelineRows.length}
                       isExpanded={isExpanded}
+                      departmentView={Boolean(filterBenchDepartmentName)}
                       detail={detail}
                       isDimmed={isRowDimmed}
                       style={style}

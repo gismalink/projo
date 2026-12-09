@@ -26,6 +26,7 @@ type ProjectTimelineItemProps = {
   rowIndex: number;
   rowCount: number;
   isExpanded: boolean;
+  departmentView: boolean;
   isDimmed?: boolean;
   detail?: ProjectDetail;
   style: { left: string; width: string };
@@ -104,6 +105,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
     rowIndex,
     rowCount,
     isExpanded,
+    departmentView,
     isDimmed,
     detail,
     style,
@@ -259,7 +261,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
       onDragLeave={(event) => onRowDragLeave(event, row.id)}
       onDrop={(event) => onRowDrop(event, row.id)}
     >
-      <div className="timeline-row">
+      <div className={departmentView ? "timeline-row department-row" : "timeline-row"}>
         <div className="timeline-meta-controls">
           <div className="timeline-project-order">
             <TooltipAnchor text={t.moveUp}>
@@ -375,7 +377,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
           </div>
         </div>
 
-        {isExpanded && (
+        {isExpanded && !departmentView && (
           <div className="timeline-kpi-row">
             {detail?.teamTemplate?.name && <span className="timeline-template-chip">{detail.teamTemplate.name}</span>}
             <span className="timeline-kpi-item">
@@ -430,62 +432,73 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
             </span>
           </div>
         )}
-        <div className={`track project-track step-${dragStepDays}`}>
-          {calendarSegments.map((segment) => (
+        {departmentView ? (
+          <div className="department-plan-track">
             <span
-              key={`${row.id}-project-segment-${segment.key}`}
-              className={`calendar-day-segment ${segment.kind === 'holiday' ? 'holiday' : 'weekend'}`}
-              style={{ left: segment.left, width: segment.width }}
-            />
-          ))}
-          <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
-          {projectFact ? (
-            <span
-              className="timeline-inline-tooltip-anchor project-fact-tooltip-anchor"
-              style={projectFact.style}
-              onDoubleClick={() => onFitPlan?.('both')}
-            >
-              <span className="project-fact-bar" style={{ left: '0', width: '100%' }} />
-              <span className="timeline-inline-tooltip" role="tooltip">
-                {t.assignmentSpanLabel}: {formatTimelineDate(projectFact.startIso)} {t.fromTo} {formatTimelineDate(projectFact.endIso)}
-              </span>
-            </span>
-          ) : null}
-          {dragStepDays === 30 ? (
-            <span className="project-month-grid" aria-hidden>
-              {monthBoundaryPercents.map((leftPercent, index) => (
-                <span
-                  key={`${row.id}-month-boundary-${index}`}
-                  className="project-month-grid-line"
-                  style={{ left: `${leftPercent.toFixed(6)}%` }}
-                />
-              ))}
-            </span>
-          ) : null}
-          {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
-          <div className="project-plan-bar" style={style} />
-          <ProjectShares
-            shares={props.shares}
-            start={row.startDate}
-            end={row.endDate}
-            dateFormatter={props.dateFormatter}
-            label={t.projectLoadShare}
-          />
-          {props.editable && (
-            <PeriodControl
-              kind="project"
+              className="project-plan-bar"
               style={style}
-              state={props.periodState}
-              tooltipMode={displayTooltipMode}
-              tooltipVisible={!!tooltipMode}
-              tooltipText={displayTooltipText}
-              onHover={event => onPlanBarHover(event, row)}
-              onLeave={() => onClearPlanBarHover(row)}
-              onDrag={(event, mode) => onBeginPlanDrag(event, row, mode)}
-              onFit={onFitPlan}
+              role="img"
+              aria-label={formatTimelineDate(row.startDate) + ' – ' + formatTimelineDate(row.endDate)}
             />
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className={`track project-track step-${dragStepDays}`}>
+            {calendarSegments.map((segment) => (
+              <span
+                key={`${row.id}-project-segment-${segment.key}`}
+                className={`calendar-day-segment ${segment.kind === 'holiday' ? 'holiday' : 'weekend'}`}
+                style={{ left: segment.left, width: segment.width }}
+              />
+            ))}
+            <span className="track-day-grid" style={{ ['--day-step' as string]: dayStep }} />
+            {projectFact ? (
+              <span
+                className="timeline-inline-tooltip-anchor project-fact-tooltip-anchor"
+                style={projectFact.style}
+                onDoubleClick={() => onFitPlan?.('both')}
+              >
+                <span className="project-fact-bar" style={{ left: '0', width: '100%' }} />
+                <span className="timeline-inline-tooltip" role="tooltip">
+                  {t.assignmentSpanLabel}: {formatTimelineDate(projectFact.startIso)} {t.fromTo} {formatTimelineDate(projectFact.endIso)}
+                </span>
+              </span>
+            ) : null}
+            {dragStepDays === 30 ? (
+              <span className="project-month-grid" aria-hidden>
+                {monthBoundaryPercents.map((leftPercent, index) => (
+                  <span
+                    key={`${row.id}-month-boundary-${index}`}
+                    className="project-month-grid-line"
+                    style={{ left: `${leftPercent.toFixed(6)}%` }}
+                  />
+                ))}
+              </span>
+            ) : null}
+            {todayPosition ? <span className="current-day-line" style={{ left: todayPosition }} /> : null}
+            <div className="project-plan-bar" style={style} />
+            <ProjectShares
+              shares={props.shares}
+              start={row.startDate}
+              end={row.endDate}
+              dateFormatter={props.dateFormatter}
+              label={t.projectLoadShare}
+            />
+            {props.editable && (
+              <PeriodControl
+                kind="project"
+                style={style}
+                state={props.periodState}
+                tooltipMode={displayTooltipMode}
+                tooltipVisible={!!tooltipMode}
+                tooltipText={displayTooltipText}
+                onHover={event => onPlanBarHover(event, row)}
+                onLeave={() => onClearPlanBarHover(row)}
+                onDrag={(event, mode) => onBeginPlanDrag(event, row, mode)}
+                onFit={onFitPlan}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {children}

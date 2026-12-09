@@ -1618,6 +1618,33 @@ button.assignment-column-add {
   pointer-events: none;
 }
 
+.department-plan-track {
+  grid-area: track;
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(60, 60, 67, 0.06);
+
+  .project-plan-bar {
+    border-radius: inherit;
+    background: rgba(48, 96, 148, 0.32);
+  }
+}
+
+.department-row {
+  padding-block: 0.25rem;
+  row-gap: 0.25rem;
+
+  .timeline-meta-trailing,
+  .timeline-project-title {
+    margin-bottom: 0;
+  }
+
+  + .project-card {
+    margin-top: 0;
+  }
+}
+
 .project-share {
   container: share / inline-size;
   position: absolute;
