@@ -213,6 +213,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
     return () => window.clearTimeout(timer);
   }, [detail?.teamTemplate?.id, draftCode, draftEndDate, draftName, draftStartDate, draftTeamTemplateId, isProjectEditOpen, onAutoSaveProjectMeta, row.code, row.endDate, row.id, row.name, row.startDate]);
 
+  const warningText = projectErrors?.map(item => item.message).join(' · ');
   const editProjectTooltip = `${t.editProjectMeta}: ${row.code}`;
   const copyProjectTooltip = `${t.copyTimelineProject}: ${row.code}`;
 
@@ -241,179 +242,176 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
       onDrop={(event) => onRowDrop(event, row.id)}
     >
       <div className="timeline-row" onClick={handleRowBackgroundClick}>
-        <div className="timeline-meta">
-          <div className="timeline-meta-main">
-            <div className="timeline-meta-topline">
-              <div className="timeline-meta-controls">
-                <TooltipAnchor text={t.moveUp}>
-                  <button
-                    type="button"
-                    className="timeline-row-toggle"
-                    onClick={() => onMoveProject(row.id, 'up')}
-                    disabled={rowIndex === 0}
-                    aria-label={t.moveProjectUp}
-                  >
-                    <Icon name="arrow-up" />
-                  </button>
-                </TooltipAnchor>
-                <TooltipAnchor text={t.moveDown}>
-                  <button
-                    type="button"
-                    className="timeline-row-toggle"
-                    onClick={() => onMoveProject(row.id, 'down')}
-                    disabled={rowIndex === rowCount - 1}
-                    aria-label={t.moveProjectDown}
-                  >
-                    <Icon name="arrow-down" />
-                  </button>
-                </TooltipAnchor>
-                <strong title={`${row.code} · ${row.name}`}>
-                  {row.code} · {row.name}
-                </strong>
-                {detail?.teamTemplate?.name ? <span className="timeline-template-chip">{detail.teamTemplate.name}</span> : null}
-              </div>
+        <div className="timeline-meta-controls">
+          <div className="timeline-project-order">
+            <TooltipAnchor text={t.moveUp}>
+              <button
+                type="button"
+                className="timeline-row-toggle"
+                onClick={() => onMoveProject(row.id, 'up')}
+                disabled={rowIndex === 0}
+                aria-label={t.moveProjectUp}
+              >
+                <Icon name="arrow-up" />
+              </button>
+            </TooltipAnchor>
+            <TooltipAnchor text={t.moveDown}>
+              <button
+                type="button"
+                className="timeline-row-toggle"
+                onClick={() => onMoveProject(row.id, 'down')}
+                disabled={rowIndex === rowCount - 1}
+                aria-label={t.moveProjectDown}
+              >
+                <Icon name="arrow-down" />
+              </button>
+            </TooltipAnchor>
+          </div>
+          <button
+            type="button"
+            className="timeline-project-title"
+            aria-expanded={isExpanded}
+            data-tooltip={`${row.code} · ${row.name}`}
+            onClick={event => onToggleProject(event, row.id)}
+          >
+            <strong>{row.code} · {row.name}</strong>
+          </button>
+        </div>
 
-              <div className="timeline-meta-trailing">
-                {projectErrors && projectErrors.length > 0 ? (
-                  <div className="timeline-error-inline-list">
-                    {projectErrors.map((item) => (
-                      <span key={item.key} className="timeline-error-chip" aria-label={item.message}>
-                        <Icon name="alert" size={12} />
-                        <span className="timeline-inline-tooltip" role="tooltip">
-                          {item.message}
-                        </span>
-                      </span>
+        <div className="timeline-meta-trailing">
+          {projectErrors && warningText && (
+            <span className="timeline-error-chip" role="img" aria-label={warningText} data-tooltip={warningText}>
+              <Icon name="alert" size={12} />
+              {projectErrors.length > 1 && projectErrors.length}
+            </span>
+          )}
+          <div className="timeline-meta-actions" ref={editPopoverRef}>
+            <TooltipAnchor text={editProjectTooltip}>
+              <button
+                type="button"
+                className="timeline-meta-icon-btn"
+                onClick={() => setIsProjectEditOpen((prev) => !prev)}
+                aria-label={editProjectTooltip}
+              >
+                <Icon name="edit" />
+              </button>
+            </TooltipAnchor>
+            <TooltipAnchor text={copyProjectTooltip}>
+              <button
+                type="button"
+                className="timeline-meta-icon-btn"
+                onClick={() => {
+                  void onCopyProject(row.id);
+                }}
+                aria-label={copyProjectTooltip}
+              >
+                <Icon name="copy" />
+              </button>
+            </TooltipAnchor>
+            {isProjectEditOpen ? (
+              <div className="project-edit-popover">
+                <div className="project-edit-row">
+                  <input aria-label={t.code} value={draftCode} onChange={(event) => setDraftCode(event.target.value)} />
+                  <input aria-label={t.name} value={draftName} onChange={(event) => setDraftName(event.target.value)} />
+                  <input aria-label={t.start} type="date" value={draftStartDate} onChange={(event) => setDraftStartDate(event.target.value)} />
+                  <input aria-label={t.end} type="date" value={draftEndDate} onChange={(event) => setDraftEndDate(event.target.value)} />
+                  <select
+                    aria-label={t.teamTemplate}
+                    value={draftTeamTemplateId}
+                    onChange={(event) => setDraftTeamTemplateId(event.target.value)}
+                  >
+                    <option value="">{t.noTeamTemplate}</option>
+                    {teamTemplates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.name}
+                      </option>
                     ))}
-                  </div>
-                ) : null}
-
-                <div className="timeline-meta-actions" ref={editPopoverRef}>
-                  <TooltipAnchor text={editProjectTooltip}>
-                    <button
-                      type="button"
-                      className="timeline-meta-icon-btn"
-                      onClick={() => setIsProjectEditOpen((prev) => !prev)}
-                      aria-label={editProjectTooltip}
-                    >
-                      <Icon name="edit" />
-                    </button>
-                  </TooltipAnchor>
-                  <TooltipAnchor text={copyProjectTooltip}>
-                    <button
-                      type="button"
-                      className="timeline-meta-icon-btn"
-                      onClick={() => {
-                        void onCopyProject(row.id);
-                      }}
-                      aria-label={copyProjectTooltip}
-                    >
-                      <Icon name="copy" />
-                    </button>
-                  </TooltipAnchor>
-                  {isProjectEditOpen ? (
-                    <div className="project-edit-popover">
-                      <div className="project-edit-row">
-                        <input aria-label={t.code} value={draftCode} onChange={(event) => setDraftCode(event.target.value)} />
-                        <input aria-label={t.name} value={draftName} onChange={(event) => setDraftName(event.target.value)} />
-                        <input aria-label={t.start} type="date" value={draftStartDate} onChange={(event) => setDraftStartDate(event.target.value)} />
-                        <input aria-label={t.end} type="date" value={draftEndDate} onChange={(event) => setDraftEndDate(event.target.value)} />
-                        <select
-                          aria-label={t.teamTemplate}
-                          value={draftTeamTemplateId}
-                          onChange={(event) => setDraftTeamTemplateId(event.target.value)}
-                        >
-                          <option value="">{t.noTeamTemplate}</option>
-                          {teamTemplates.map((template) => (
-                            <option key={template.id} value={template.id}>
-                              {template.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="project-edit-actions">
-                        <button
-                          type="button"
-                          className="project-edit-delete-btn"
-                          onClick={() => {
-                            if (!window.confirm(`${t.deleteTimelineProject} «${row.name}»?`)) return;
-                            void onDeleteProject(row.id);
-                            setIsProjectEditOpen(false);
-                          }}
-                        >
-                          <Icon name="trash" size={14} />
-                          <span>{t.deleteTimelineProject}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                  <TooltipAnchor text={t.assignEmployee}>
-                    <button
-                      type="button"
-                      className="timeline-meta-icon-btn"
-                      onClick={() => onOpenAssignmentModal(row.id)}
-                      aria-label={t.assignEmployee}
-                    >
-                      <Icon name="user-plus" />
-                    </button>
-                  </TooltipAnchor>
+                  </select>
+                </div>
+                <div className="project-edit-actions">
+                  <button
+                    type="button"
+                    className="project-edit-delete-btn"
+                    onClick={() => {
+                      if (!window.confirm(`${t.deleteTimelineProject} «${row.name}»?`)) return;
+                      void onDeleteProject(row.id);
+                      setIsProjectEditOpen(false);
+                    }}
+                  >
+                    <Icon name="trash" size={14} />
+                    <span>{t.deleteTimelineProject}</span>
+                  </button>
                 </div>
               </div>
-            </div>
-
-            <div className="timeline-kpi-row">
-              <span className="timeline-kpi-item">
-                <Icon name="users" size={13} />
-                <span className="timeline-kpi-value">{row.assignmentsCount}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.assignmentsWord}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="clock" size={13} />
-                <span className="timeline-kpi-value">{hours?.totalPlannedHours.toFixed(1) ?? '—'}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.plannedHoursLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="check" size={13} />
-                <span className="timeline-kpi-value">{hours?.totalActualHours.toFixed(1) ?? '—'}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.factHoursShort}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="x" size={13} />
-                <span className="timeline-kpi-value">{hours?.totalLostHours.toFixed(1) ?? '—'}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.lostHoursShort}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="coins" size={13} />
-                <span className="timeline-kpi-value">{costLabel('totalPlannedCost')}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.plannedCostLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="check" size={13} />
-                <span className="timeline-kpi-value">{costLabel('totalActualCost')}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.factCostLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="alert" size={13} />
-                <span className="timeline-kpi-value">{costLabel('totalLostCost')}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.lostCostLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="calendar" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary?.missingRateDays ?? '—'}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateDaysLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="clock" size={13} />
-                <span className="timeline-kpi-value">{detail?.costSummary?.missingRateHours.toFixed(1) ?? '—'}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateHoursLabel}</span>
-              </span>
-              <span className="timeline-kpi-item">
-                <Icon name="calendar" size={13} />
-                <span className="timeline-kpi-value">{formatTimelineDate(row.startDate)}–{formatTimelineDate(row.endDate)}</span>
-                <span className="timeline-inline-tooltip" role="tooltip">{t.start} {t.fromTo} {t.end}</span>
-              </span>
-            </div>
+            ) : null}
+            <TooltipAnchor text={t.assignEmployee}>
+              <button
+                type="button"
+                className="timeline-meta-icon-btn"
+                onClick={() => onOpenAssignmentModal(row.id)}
+                aria-label={t.assignEmployee}
+              >
+                <Icon name="user-plus" />
+              </button>
+            </TooltipAnchor>
           </div>
         </div>
+
+        {isExpanded && (
+          <div className="timeline-kpi-row">
+            {detail?.teamTemplate?.name && <span className="timeline-template-chip">{detail.teamTemplate.name}</span>}
+            <span className="timeline-kpi-item">
+              <Icon name="users" size={13} />
+              <span className="timeline-kpi-value">{row.assignmentsCount}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.assignmentsWord}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="clock" size={13} />
+              <span className="timeline-kpi-value">{hours?.totalPlannedHours.toFixed(1) ?? '—'}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.plannedHoursLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="check" size={13} />
+              <span className="timeline-kpi-value">{hours?.totalActualHours.toFixed(1) ?? '—'}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.factHoursShort}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="x" size={13} />
+              <span className="timeline-kpi-value">{hours?.totalLostHours.toFixed(1) ?? '—'}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.lostHoursShort}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="coins" size={13} />
+              <span className="timeline-kpi-value">{costLabel('totalPlannedCost')}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.plannedCostLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="check" size={13} />
+              <span className="timeline-kpi-value">{costLabel('totalActualCost')}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.factCostLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="alert" size={13} />
+              <span className="timeline-kpi-value">{costLabel('totalLostCost')}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.lostCostLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="calendar" size={13} />
+              <span className="timeline-kpi-value">{detail?.costSummary?.missingRateDays ?? '—'}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateDaysLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="clock" size={13} />
+              <span className="timeline-kpi-value">{detail?.costSummary?.missingRateHours.toFixed(1) ?? '—'}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.missingRateHoursLabel}</span>
+            </span>
+            <span className="timeline-kpi-item">
+              <Icon name="calendar" size={13} />
+              <span className="timeline-kpi-value">{formatTimelineDate(row.startDate)}–{formatTimelineDate(row.endDate)}</span>
+              <span className="timeline-inline-tooltip" role="tooltip">{t.start} {t.fromTo} {t.end}</span>
+            </span>
+          </div>
+        )}
         <div className={`track project-track step-${dragStepDays}`}>
           {calendarSegments.map((segment) => (
             <span
