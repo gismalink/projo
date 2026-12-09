@@ -407,6 +407,7 @@
 }
 
 .timeline-project-item {
+  cursor: pointer;
   border: 1px solid var(--ios-border);
   border-radius: 16px;
   background: var(--ios-surface-strong);
@@ -830,6 +831,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .project-edit-popover {
+  cursor: default;
   position: absolute;
   right: 0;
   top: calc(100% + 0.25rem);
@@ -905,6 +907,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .project-card {
+  cursor: default;
   margin-top: 0.55rem;
   border-top: 1px solid var(--ios-border);
   padding: 0.55rem calc(0.7rem + 1px) 0.7rem;
@@ -1575,7 +1578,6 @@ button.assignment-column-add {
   display: grid;
   place-items: center;
   user-select: none;
-  cursor: default;
   overflow: hidden;
 }
 

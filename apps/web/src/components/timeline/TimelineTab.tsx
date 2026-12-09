@@ -569,12 +569,6 @@ export function TimelineTab(props: TimelineTabProps) {
     );
   };
 
-  const handleToggleClick = (event: ReactMouseEvent, projectId: string) => {
-    if (consumeSuppressedToggleClick(event)) return;
-
-    void onSelectProject(projectId);
-  };
-
   const handleProjectRowDragOver = (event: ReactDragEvent<HTMLDivElement>, projectId: string) => {
     if (!canManageTimeline || !draggedBenchEmployeeId) return;
 
@@ -935,7 +929,6 @@ export function TimelineTab(props: TimelineTabProps) {
     resolveDragDates,
     handlePlanBarHover,
     clearPlanBarHover,
-    consumeSuppressedToggleClick,
   } = useTimelineProjectDrag({
     totalDays,
     quantizationDays: dragStepDays,
@@ -1148,7 +1141,7 @@ export function TimelineTab(props: TimelineTabProps) {
                       onRowDragLeave={handleProjectRowDragLeave}
                       onRowDrop={handleProjectRowDrop}
                       onMoveProject={onMoveProject}
-                      onToggleProject={handleToggleClick}
+                      onToggleProject={onSelectProject}
                       onAutoSaveProjectMeta={onAutoSaveProjectMeta}
                       onCopyProject={onCopyProject}
                       onDeleteProject={onDeleteProject}

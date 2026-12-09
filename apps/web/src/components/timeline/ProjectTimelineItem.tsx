@@ -47,7 +47,7 @@ type ProjectTimelineItemProps = {
   onRowDragLeave: (event: ReactDragEvent<HTMLDivElement>, rowId: string) => void;
   onRowDrop: (event: ReactDragEvent<HTMLDivElement>, rowId: string) => void;
   onMoveProject: (projectId: string, direction: 'up' | 'down') => void;
-  onToggleProject: (event: ReactMouseEvent, projectId: string) => void;
+  onToggleProject: (projectId: string) => void;
   onAutoSaveProjectMeta: (
     projectId: string,
     payload: { code: string; name: string; startDate: string; endDate: string; teamTemplateId?: string | null },
@@ -217,16 +217,11 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
   const editProjectTooltip = `${t.editProjectMeta}: ${row.code}`;
   const copyProjectTooltip = `${t.copyTimelineProject}: ${row.code}`;
 
-  const handleRowBackgroundClick = (event: ReactMouseEvent) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-
-    if (target.closest('.project-track')) return;
-    if (target.closest('button, input, select, textarea, a')) return;
-    if (target.closest('.project-edit-popover')) return;
-
-    onToggleProject(event, row.id);
-  };
+  // A drag released outside its handle can dispatch a click on the shared parent.
+  const startedOnControl = useRef(false);
+  const isControl = (target: EventTarget) => target instanceof Element && !!target.closest(
+    'button, input, select, textarea, a, .project-edit-popover, .project-period, .project-fact-tooltip-anchor, .project-card',
+  );
 
   return (
     <div
@@ -237,11 +232,16 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
         if (isDimmed) classes.push('dimmed');
         return classes.join(' ');
       })()}
+      onPointerDownCapture={event => { startedOnControl.current = isControl(event.target); }}
+      onClick={event => {
+        if (isControl(event.target) || (event.detail > 0 && startedOnControl.current)) return;
+        onToggleProject(row.id);
+      }}
       onDragOver={(event) => onRowDragOver(event, row.id)}
       onDragLeave={(event) => onRowDragLeave(event, row.id)}
       onDrop={(event) => onRowDrop(event, row.id)}
     >
-      <div className="timeline-row" onClick={handleRowBackgroundClick}>
+      <div className="timeline-row">
         <div className="timeline-meta-controls">
           <div className="timeline-project-order">
             <TooltipAnchor text={t.moveUp}>
@@ -272,7 +272,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
             className="timeline-project-title"
             aria-expanded={isExpanded}
             data-tooltip={`${row.code} · ${row.name}`}
-            onClick={event => onToggleProject(event, row.id)}
+            onClick={() => onToggleProject(row.id)}
           >
             <strong>{row.code} · {row.name}</strong>
           </button>

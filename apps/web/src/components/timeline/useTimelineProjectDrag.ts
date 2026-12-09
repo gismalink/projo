@@ -45,7 +45,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
   const [dragState, setDragState] = useState<ProjectDragState | null>(null);
   const [pendingPlanPreview, setPendingPlanPreview] = useState<PendingPlanPreview | null>(null);
   const [hoverDragMode, setHoverDragMode] = useState<HoverProjectDragMode | null>(null);
-  const suppressToggleClickRef = useRef(false);
   const dragMovedRef = useRef(false);
 
   const beginPlanDrag = (
@@ -140,7 +139,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     const current = dragState;
     setDragState(null);
     setHoverDragMode(null);
-    suppressToggleClickRef.current = dragMovedRef.current;
     if (current.shiftDays === 0) return;
 
     const { nextStart, nextEnd } = resolveDragDates(current);
@@ -173,16 +171,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     setHoverDragMode((prev) => (prev && prev.projectId === row.id ? null : prev));
   };
 
-  const consumeSuppressedToggleClick = (event: ReactMouseEvent) => {
-    if (suppressToggleClickRef.current) {
-      event.preventDefault();
-      event.stopPropagation();
-      suppressToggleClickRef.current = false;
-      return true;
-    }
-    return false;
-  };
-
   useEffect(() => {
     if (!dragState) return;
 
@@ -212,6 +200,5 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     resolveDragDates,
     handlePlanBarHover,
     clearPlanBarHover,
-    consumeSuppressedToggleClick,
   };
 }
