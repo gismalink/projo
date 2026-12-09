@@ -1150,6 +1150,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .assignment-employee {
   display: grid;
+  max-width: var(--employee-width);
   grid-template-columns: 3.8rem minmax(0, 1fr);
   align-items: center;
   gap: 0.35rem;
@@ -1164,6 +1165,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-employee-name {
+  text-align: right;
   font-size: 0.76rem;
   line-height: 1.15;
   font-weight: 600;
@@ -1171,7 +1173,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .assignment-tags .timeline-role-chip {
   display: block;
-  justify-self: start;
+  justify-self: end;
   max-width: 100%;
 }
 
