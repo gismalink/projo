@@ -22,9 +22,10 @@ export function CompanyLoadCard(props: CompanyLoadCardProps) {
 
   return (
     <section className="company-load-card">
-      <div className="section-header">
-        <h3>{title}</h3>
-        <span className="muted">{t.planAvg} {companyLoad.avg.toFixed(1)}% · {t.planPeak} {companyLoad.max.toFixed(1)}%</span>
+      <h3>{title}</h3>
+      <div className="company-load-summary muted">
+        <span>{t.planAvg} {companyLoad.avg.toFixed(1)}%</span>
+        <span>{t.planPeak} {companyLoad.max.toFixed(1)}%</span>
       </div>
       <div className="company-load-chart">
         {calendarSegments.map((segment) => (

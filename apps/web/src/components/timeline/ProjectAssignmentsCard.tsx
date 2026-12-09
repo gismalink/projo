@@ -87,6 +87,16 @@ type CurvePoint = {
 
 const CURVE_VERTICAL_DRAG_SLOWDOWN_FACTOR = 5;
 
+function EmployeeName({ fullName }: { fullName: string }) {
+  const [surname, ...names] = fullName.trim().split(/\s+/);
+  return (
+    <strong className="assignment-employee-name" data-tooltip={fullName}>
+      <span>{surname}</span>
+      {names.length > 0 && <span>{names.join(' ')}</span>}
+    </strong>
+  );
+}
+
 export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
   const {
     t,
@@ -318,39 +328,6 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
     }
     return result;
   }, [curveDraftByAssignmentId, sortedAssignments]);
-
-  const averageLoadPercentByAssignmentId = useMemo(() => {
-    const result = new Map<string, number>();
-    for (const assignment of sortedAssignments) {
-      const effectiveLoadProfile = effectiveLoadProfileByAssignmentId.get(assignment.id);
-      const resolveLoadPercent = createAssignmentLoadPercentResolver(
-        effectiveLoadProfile
-          ? {
-              ...assignment,
-              loadProfile: effectiveLoadProfile,
-            }
-          : assignment,
-      );
-
-      const start = toUtcDay(new Date(assignment.assignmentStartDate));
-      const end = toUtcDay(new Date(assignment.assignmentEndDate));
-      if (end < start) {
-        result.set(assignment.id, 0);
-        continue;
-      }
-
-      let sum = 0;
-      let days = 0;
-      const cursor = new Date(start);
-      while (cursor <= end) {
-        sum += resolveLoadPercent(cursor);
-        days += 1;
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
-      }
-      result.set(assignment.id, days > 0 ? Number((sum / days).toFixed(1)) : 0);
-    }
-    return result;
-  }, [effectiveLoadProfileByAssignmentId, sortedAssignments, toUtcDay]);
 
   const buildAssignmentCurveGeometry = (params: {
     widthPx: number;
@@ -613,10 +590,11 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                   : 'assignment-item'
               }
             >
-              <div className="assignment-item-header">
-                <div className="assignment-employee-name">
+              <div className="assignment-employee">
+                <div className="assignment-tags">
                   <span
                     className="timeline-role-chip"
+                    data-tooltip={assignment.employee.role.name}
                     style={{ background: employeeRoleColorById.get(assignment.employeeId) ?? '#6E7B8A' }}
                   >
                     {employeeRoleLabelById.get(assignment.employeeId) ?? assignment.employee.role.name}
@@ -624,20 +602,18 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                   {assignment.employee.grade ? (
                     <span
                       className="timeline-role-chip"
+                      data-tooltip={assignment.employee.grade}
                       style={{ background: employeeGradeColorByName.get(assignment.employee.grade) ?? '#6E7B8A' }}
                     >
                       {assignment.employee.grade}
                     </span>
                   ) : null}
-                  <strong>{assignment.employee.fullName}</strong>
                 </div>
+                <EmployeeName fullName={assignment.employee.fullName} />
+              </div>
 
+              <div className="assignment-summary">
                 <div className="assignment-kpi-row">
-                  <span className="assignment-kpi-item">
-                    <Icon name="users" size={12} />
-                    <span className="assignment-kpi-value">{(averageLoadPercentByAssignmentId.get(assignment.id) ?? Number(assignment.allocationPercent)).toFixed(1)}%</span>
-                    <span className="timeline-inline-tooltip" role="tooltip">{t.allocationPercent}</span>
-                  </span>
                   <span className="assignment-kpi-item">
                     <Icon name="check" size={12} />
                     <span className="assignment-kpi-value">{(actualHoursByAssignmentId.get(assignment.id)?.actualHours ?? 0).toFixed(1)}</span>
