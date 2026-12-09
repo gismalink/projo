@@ -777,6 +777,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                     ? assignmentTooltipText
                     : (cachedAssignmentTooltip?.text ?? '');
 
+                  const periodStyle = assignmentStyle(startIso, endIso);
                   const startDrag = (event: ReactMouseEvent, mode: AssignmentDragState['mode']) => {
                     if (!editable || pendingPreview || savingCurveByAssignmentIdRef.current[assignment.id]) return;
                     beginAssignmentDrag(event, detail.id, assignment.id, assignment.assignmentStartDate, assignment.assignmentEndDate, mode);
@@ -803,18 +804,24 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                             }
                           }}
                         />
-                      ) : null}
-                      {(!columnStep || editable) && (
+                      ) : (
                         <span
-                          ref={columnStep ? undefined : bindAssignmentBarNode(assignment.id)}
+                          ref={bindAssignmentBarNode(assignment.id)}
                           data-assignment-id={assignment.id}
-                          data-dragging={!!dragPreview}
-                          className={columnStep ? 'assignment-period' : 'assignment-bar'}
-                          style={assignmentStyle(startIso, endIso)}
+                          className="assignment-bar"
+                          style={periodStyle}
+                        >
+                          {renderCurve(assignment)}
+                        </span>
+                      )}
+                      {editable && (
+                        <span
+                          className="assignment-period"
+                          data-state={dragPreview ? 'dragging' : pendingPreview ? 'saving' : 'idle'}
+                          style={periodStyle}
                           onMouseMove={(event) => handleAssignmentBarHover(event, detail.id, assignment.id)}
                           onMouseLeave={() => clearAssignmentBarHover(detail.id, assignment.id)}
                         >
-                          {!columnStep && renderCurve(assignment)}
                           <span
                             className={
                               displayAssignmentTooltipMode === 'resize-start'
@@ -829,13 +836,9 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
                           >
                             {displayAssignmentTooltipText}
                           </span>
-                          {editable && (
-                            <>
-                              <span className="assignment-plan-handle left" onMouseDown={event => startDrag(event, 'resize-start')} />
-                              <span className="assignment-plan-handle center" onMouseDown={event => startDrag(event, 'move')} />
-                              <span className="assignment-plan-handle right" onMouseDown={event => startDrag(event, 'resize-end')} />
-                            </>
-                          )}
+                          <span className="assignment-plan-handle left" onMouseDown={event => startDrag(event, 'resize-start')} />
+                          <span className="assignment-plan-handle center" onMouseDown={event => startDrag(event, 'move')} />
+                          <span className="assignment-plan-handle right" onMouseDown={event => startDrag(event, 'resize-end')} />
                         </span>
                       )}
                     </>

@@ -1203,6 +1203,7 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .assignment-employee {
   display: grid;
   max-width: var(--employee-width);
+  min-height: 1.875rem;
   grid-template-columns: 3.8rem minmax(0, 1fr);
   align-items: center;
   gap: 0.35rem;
@@ -1288,6 +1289,9 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 .assignment-track {
   position: relative;
   height: 30px;
+  // Keep the 10px grips clear of the 0% curve points in both modes.
+  --period-space: 9px;
+  margin-bottom: var(--period-space);
   border-radius: 0;
   border: none;
   background: transparent;
@@ -1432,24 +1436,22 @@ button.assignment-column-add {
   }
 }
 
-// The 10px handles overlap the chart by 3px. Keep the remaining 7px clear.
-.assignment-track.column-track:has(.assignment-period) {
-  margin-bottom: 7px;
-
-  + .assignment-vacation-track:not(:has(.assignment-vacation-bar)) {
-    height: 0;
-  }
-}
-
 .assignment-period {
   container: period / inline-size;
   position: absolute;
-  top: calc(100% - 3px);
+  top: calc(100% + var(--period-space) - 10px);
   height: 10px;
-  color: var(--ios-accent);
+  color: #479de5;
   z-index: 4;
   opacity: 0;
-  transition: opacity 100ms;
+  transition: opacity 100ms, color 100ms;
+
+  &:hover { color: #005dcc; }
+  &[data-state="dragging"] { color: #dc6600; }
+  &[data-state="saving"] {
+    color: #008477;
+    pointer-events: none;
+  }
 
   &::before {
     content: '';
@@ -1483,7 +1485,8 @@ button.assignment-column-add {
 }
 
 .assignment-item:hover .assignment-period,
-.assignment-period[data-dragging="true"] {
+.assignment-period[data-state="dragging"],
+.assignment-period[data-state="saving"] {
   opacity: 1;
 }
 
@@ -1615,7 +1618,7 @@ button.assignment-column-add {
 .assignment-vacation-track {
   position: relative;
   margin-top: 0;
-  height: 6px;
+  height: 3px;
   border-radius: 999px;
   background: transparent;
   overflow: visible;
