@@ -91,6 +91,7 @@ export function BenchColumn(props: BenchColumnProps) {
                     key={member.id}
                     className={isActive ? 'bench-member active' : 'bench-member'}
                     draggable={canDragMembers}
+                    aria-pressed={isSelected}
                     aria-label={member.fullName}
                     title={`${member.fullName}${member.grade ? ` · ${member.grade}` : ''} · ${member.roleName} · ${member.annualLoadPercent}%`}
                     onClick={() => onToggleEmployeeFilter(member.id)}

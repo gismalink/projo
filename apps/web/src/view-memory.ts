@@ -13,6 +13,7 @@ export type PlanPosition = {
   departmentId?: string | null;
   roles?: string[];
   onlyDiff?: boolean;
+  loadSort?: import('./components/resource-plan/load-groups').LoadSort;
   step?: 1 | 7 | 30;
   columns?: boolean;
 };
@@ -54,6 +55,9 @@ export function readView(userId: string): SavedView | null {
     const { employee, department, departmentId, onlyDiff, columns } = view.position;
     if ([employee, department, departmentId].some(value => value != null && typeof value !== 'string')) return null;
     if ([onlyDiff, columns].some(value => value !== undefined && typeof value !== 'boolean')) return null;
+    const sort = view.position.loadSort;
+    if (sort !== undefined && (!sort || typeof sort.departmentDesc !== 'boolean' || typeof sort.descending !== 'boolean'
+      || (sort.month !== null && (!Number.isInteger(sort.month) || sort.month < 0 || sort.month > 11)))) delete view.position.loadSort;
     if (view.position.roles !== undefined && !ids(view.position.roles)) return null;
     if (view.position.step !== undefined && ![1, 7, 30].includes(view.position.step)) return null;
     return view;

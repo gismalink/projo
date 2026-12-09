@@ -676,6 +676,10 @@ export function App() {
             <CompanyTabsContent
               app={app}
               resources={resources}
+              onShowEmployee={(employee) => {
+                Object.assign(app.planPosition.current, { employee, department: '', projectsTop: 0, benchTop: undefined });
+                changePlanView(false);
+              }}
               t={t}
               locale={locale}
               months={MONTHS_BY_LANG[lang]}

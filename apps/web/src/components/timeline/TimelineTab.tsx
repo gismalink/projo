@@ -170,7 +170,16 @@ export function TimelineTab(props: TimelineTabProps) {
   const benchRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (rowsRef.current) rowsRef.current.scrollTop = position.current.projectsTop ?? 0;
-    if (benchRef.current) benchRef.current.scrollTop = position.current.benchTop ?? 0;
+    const bench = benchRef.current;
+    if (!bench) return;
+    const target = bench.querySelector<HTMLButtonElement>('.bench-member[aria-pressed=true]');
+    if (target && position.current.benchTop === undefined) {
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      target.focus({preventScroll:true});
+      position.current.benchTop = bench.scrollTop;
+    } else {
+      bench.scrollTop = position.current.benchTop ?? 0;
+    }
   }, [position]);
   useLayoutEffect(() => {
     Object.assign(position.current, {

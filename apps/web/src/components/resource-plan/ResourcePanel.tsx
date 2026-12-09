@@ -23,7 +23,16 @@ export function ResourcePanel(props: ResourcePanelProps) {
   );
 }
 
-function YearPlan({ position, token, year, onYearChange, t, departments, roles }: ResourcePanelProps) {
+function YearPlan({
+  position,
+  onShowEmployee,
+  token,
+  year,
+  onYearChange,
+  t,
+  departments,
+  roles,
+}: ResourcePanelProps) {
   const path = '/resource-plan/' + year;
   const fileInput = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState<ResourcePlan | null>(null);
@@ -33,21 +42,22 @@ function YearPlan({ position, token, year, onYearChange, t, departments, roles }
   const [pending, setPending] = useState<{ file: File; preview: Preview } | null>(null);
   const alive = useRef(false),
     locked = useRef(false);
-  const sequence=useRef(0);
+  const sequence = useRef(0);
   async function reload() {
-    const id=++sequence.current;
+    const id = ++sequence.current;
     const result = await request<ResourcePlan>(path, {}, token);
-    if (alive.current && id===sequence.current) setPlan(result);
+    if (alive.current && id === sequence.current) setPlan(result);
   }
   useEffect(() => {
     alive.current = true;
-    const changed=()=>void reload().catch((e) => {
-      if (alive.current) setError(e.message);
-    });
+    const changed = () =>
+      void reload().catch((e) => {
+        if (alive.current) setError(e.message);
+      });
     changed();
-    window.addEventListener('plan:changed',changed);
+    window.addEventListener('plan:changed', changed);
     return () => {
-      window.removeEventListener('plan:changed',changed);
+      window.removeEventListener('plan:changed', changed);
       alive.current = false;
     };
   }, [token, year]);
@@ -121,8 +131,33 @@ function YearPlan({ position, token, year, onYearChange, t, departments, roles }
           />
         </>
       )}
+      {plan?.owner && (
+        <label className="resource-checkbox">
+          <input
+            type="checkbox"
+            checked={!!plan.viewerFinancials}
+            disabled={busy}
+            onChange={(event) => {
+              const viewerFinancials = event.target.checked;
+              void run(async () => {
+                await request(
+                  path + '/settings',
+                  { method: 'PATCH', body: JSON.stringify({ viewerFinancials }) },
+                  token,
+                );
+              }, true);
+            }}
+          />
+          Показывать наблюдателям оклады и бюджеты этого плана
+        </label>
+      )}
       <YearSwitcher year={year} onChange={onYearChange} t={t} min={1900} max={2200}>
-        <button type="button" className="tab active" disabled={!plan || busy} onClick={() => void run(exportFile)}>
+        <button
+          type="button"
+          className="tab active"
+          disabled={!plan || busy}
+          onClick={() => void run(exportFile)}
+        >
           Скачать XLSX
         </button>
       </YearSwitcher>
@@ -168,27 +203,14 @@ function YearPlan({ position, token, year, onYearChange, t, departments, roles }
           </button>
         </aside>
       )}
-      {plan.owner && (
-        <label className="resource-checkbox">
-          <input
-            type="checkbox"
-            checked={!!plan.viewerFinancials}
-            disabled={busy}
-            onChange={(event) => {
-              const viewerFinancials = event.target.checked;
-              void run(async () => {
-                await request(
-                  path + '/settings',
-                  { method: 'PATCH', body: JSON.stringify({ viewerFinancials }) },
-                  token,
-                );
-              }, true);
-            }}
-          />
-          Показывать наблюдателям оклады и бюджеты этого плана
-        </label>
-      )}
-      <LoadControl position={position} plan={plan} departments={departments} roles={roles} t={t} />
+      <LoadControl
+        onShowEmployee={onShowEmployee}
+        position={position}
+        plan={plan}
+        departments={departments}
+        roles={roles}
+        t={t}
+      />
     </>
   );
 }
