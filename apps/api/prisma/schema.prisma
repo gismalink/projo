@@ -32,6 +32,7 @@ model User {
 }
 
 model Workspace {
+  planRevision Int @default(0)
   id         String   @id @default(cuid())
   name       String
   ownerUserId String
@@ -83,6 +84,7 @@ model WorkspaceInvitation {
 }
 
 model WorkspaceMember {
+  tabs PlanTab[]
   id          String   @id @default(cuid())
   workspaceId String
   userId      String
@@ -218,6 +220,7 @@ model EmployeeSkill {
 }
 
 model Project {
+  version Int @default(1)
   id          String              @id @default(cuid())
   workspaceId String
   workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -296,6 +299,7 @@ model ProjectMember {
 }
 
 model ProjectAssignment {
+  version Int @default(1)
   id                  String   @id @default(cuid())
   projectId           String
   employeeId          String
@@ -358,6 +362,7 @@ model CalendarYearSync {
   updatedAt     DateTime @updatedAt
 }
 model PlanChange {
+  undone Boolean @default(false)
   id          String    @id @default(cuid())
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -374,4 +379,16 @@ model ImportReceipt {
   workspaceId String
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   result Json
+}
+
+model PlanTab {
+  workspaceId String
+  userId String
+  tabId String
+  expires DateTime
+  target String?
+  editingUntil DateTime?
+  member WorkspaceMember @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
+  @@id([workspaceId, userId, tabId])
+  @@index([expires])
 }

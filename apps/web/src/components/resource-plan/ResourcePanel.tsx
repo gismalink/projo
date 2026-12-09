@@ -33,16 +33,21 @@ function YearPlan({ position, token, year, onYearChange, t, departments, roles }
   const [pending, setPending] = useState<{ file: File; preview: Preview } | null>(null);
   const alive = useRef(false),
     locked = useRef(false);
+  const sequence=useRef(0);
   async function reload() {
+    const id=++sequence.current;
     const result = await request<ResourcePlan>(path, {}, token);
-    if (alive.current) setPlan(result);
+    if (alive.current && id===sequence.current) setPlan(result);
   }
   useEffect(() => {
     alive.current = true;
-    void reload().catch((e) => {
+    const changed=()=>void reload().catch((e) => {
       if (alive.current) setError(e.message);
     });
+    changed();
+    window.addEventListener('plan:changed',changed);
     return () => {
+      window.removeEventListener('plan:changed',changed);
       alive.current = false;
     };
   }, [token, year]);

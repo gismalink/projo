@@ -96,6 +96,11 @@ jobs:
           E2E_API_URL: http://localhost:4000/api
         run: npm run test:e2e:resources
 
+      - name: Verify collaborative editing
+        env:
+          E2E_API_URL: http://localhost:4000/api
+        run: npm run test:e2e:collaboration
+
       - name: Stop API
         if: always()
         run: |

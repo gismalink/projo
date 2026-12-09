@@ -1,0 +1,83 @@
+.plan-history {
+  position: relative;
+  font-size: 12px;
+  > summary {
+    cursor: pointer;
+    list-style: none;
+    font-weight: 600;
+    white-space: nowrap;
+    padding: 6px;
+  }
+  > summary::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: #db8c20;
+  }
+  > summary[data-online='true']::before {
+    background: #148353;
+  }
+  > section {
+    position: absolute;
+    z-index: 200;
+    right: 0;
+    top: 100%;
+    width: min(390px, 85vw);
+    max-height: 70vh;
+    overflow: auto;
+    padding: 16px;
+    background: white;
+    border: 1px solid #d5deeb;
+    border-radius: 14px;
+    box-shadow: 0 12px 30px #1f314522;
+  }
+  section > button {
+    float: right;
+  }
+  article {
+    margin-top: 12px;
+    padding: 10px 0;
+    border-top: 1px solid #dde4ee;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+  }
+  button {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  small {
+    font-size: 11px;
+    color: #4c5868;
+  }
+  summary {
+    cursor: pointer;
+  }
+}
+[data-plan-target][data-saved] {
+  outline: 2px solid #2eab87;
+  outline-offset: -2px;
+}
+[data-plan-target][data-editor] {
+  outline: 2px solid var(--editor-color);
+  outline-offset: -2px;
+}
+.timeline-project-item[data-editor],
+.assignment-item[data-editor] {
+  position: relative;
+}
+[data-plan-target][data-editor]::after {
+  content: attr(data-editor);
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 1px 3px;
+  border-radius: 4px;
+  font: 700 10px/13px system-ui;
+  color: white;
+  background: var(--editor-color);
+  pointer-events: none;
+  z-index: 8;
+}

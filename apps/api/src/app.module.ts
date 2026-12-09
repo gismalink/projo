@@ -1,3 +1,4 @@
+import { CollaborationController } from './collaboration/collaboration.controller';
 import { ResourcePlanController } from './resource-plan/resource-plan.controller';
 import { ResourcePlanService } from './resource-plan/resource-plan.service';
 import { ResourceWorkbookService } from './resource-plan/workbook.service';
@@ -64,7 +65,7 @@ import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
     HealthModule,
     DemoModule,
   ],
-  controllers: [ResourcePlanController],
+  controllers: [ResourcePlanController, CollaborationController],
   providers: [ResourcePlanService, ResourceWorkbookService,
     {
       provide: APP_GUARD,

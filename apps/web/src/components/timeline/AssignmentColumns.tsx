@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { clampPercent } from '@projo/shared';
+import { clampPercent, periodValues } from '@projo/shared';
 import type { AssignmentItem, AssignmentLoadChange } from '../../api/client';
-import { changeColumn, draggedPercent, loadColumns, newColumnValue, type LoadColumn } from './load-columns';
+import { draggedPercent, loadColumns, newColumnValue, type LoadColumn } from './load-columns';
 import { yearRangeStyle } from './year-range';
 
 type Props = {
@@ -36,7 +36,8 @@ export function AssignmentColumns({
     setPreview({ start: column.start, value });
     setSaving(true);
     try {
-      await save(changeColumn(source, column, value));
+      const {start,end}=column;
+      await save({column:{start,end,value,expected:periodValues(source,start,end)}});
     } finally {
       setSaving(false);
       setPreview(null);
@@ -57,7 +58,7 @@ export function AssignmentColumns({
           return (
             <button
               type="button"
-              key={start}
+              key={start} data-plan-target={'a:'+source.id+':'+start}
               className="assignment-column-add"
               style={style}
               aria-label={label}
@@ -71,7 +72,7 @@ export function AssignmentColumns({
         }
         return (
           <div
-            key={start}
+            key={start} data-plan-target={'a:'+source.id+':'+start}
             className="assignment-column"
             style={style}
             data-active={preview?.start === start}

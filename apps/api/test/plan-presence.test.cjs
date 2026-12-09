@@ -5,7 +5,14 @@ const { PlanPresenceService } = require('../src/auth/plan-presence.service');
 
 function setup() {
   const members = new Map([['a', 'ADMIN'], ['b', 'EDITOR'], ['c', 'VIEWER']]);
+  const tabs = new Map();
+  const key = row => JSON.stringify([row.workspaceId,row.userId,row.tabId]);
   const presence = new PlanPresenceService({
+    planTab: {
+      upsert({create}) { tabs.set(key(create),create); },
+      deleteMany({where}) { if (where.tabId) tabs.delete(key(where)); },
+      findMany({where}) { return [...tabs.values()].filter(t=>t.workspaceId===where.workspaceId); },
+    },
     workspaceMember: {
       findMany({ where }) {
         return where.userId.in.filter(id => members.has(id)).map(userId => ({
@@ -27,9 +34,9 @@ test('presence stays in the current plan and counts a visitor once until their l
     { userId: 'a', fullName: 'Name a', canEdit: true },
     { userId: 'b', fullName: 'Name b', canEdit: true },
   ]);
-  presence.leave('plan', 'a', 'one');
+  await presence.leave('plan', 'a', 'one');
   assert.equal((await list()).length, 2);
-  presence.leave('plan', 'a', 'two');
+  await presence.leave('plan', 'a', 'two');
   assert.deepEqual((await list()).map(p => p.userId), ['b']);
 });
 

@@ -1,3 +1,5 @@
+import { changeColumn, periodValues } from '@projo/shared';
+import { Actor, checkVersion, conflict, planWrite, record, Tx } from '../collaboration/write';
 import { getAverageAssignmentLoadPercent } from '../common/load-profile.utils';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode } from '../common/error-codes';
@@ -20,8 +22,11 @@ type AssignmentLoadProfile = {
 export class AssignmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async getWorkspaceScope(workspaceId: string): Promise<{ ownerUserId: string; companyId: string | null }> {
-    const workspace = await this.prisma.workspace.findUnique({
+  private async getWorkspaceScope(
+    workspaceId: string,
+    db: Tx,
+  ): Promise<{ ownerUserId: string; companyId: string | null }> {
+    const workspace = await db.workspace.findUnique({
       where: { id: workspaceId },
       select: { ownerUserId: true, companyId: true },
     });
@@ -36,9 +41,9 @@ export class AssignmentsService {
     };
   }
 
-  private async ensureEmployeeInWorkspaceScope(workspaceId: string, employeeId: string) {
-    const scope = await this.getWorkspaceScope(workspaceId);
-    const employee = await this.prisma.employee.findFirst({
+  private async ensureEmployeeInWorkspaceScope(workspaceId: string, employeeId: string, db: Tx) {
+    const scope = await this.getWorkspaceScope(workspaceId, db);
+    const employee = await db.employee.findFirst({
       where: {
         id: employeeId,
         workspace: {
@@ -59,7 +64,10 @@ export class AssignmentsService {
     assignmentEndDate: Date,
   ): number {
     const average = getAverageAssignmentLoadPercent({
-      assignmentStartDate, assignmentEndDate, loadProfile: profile, allocationPercent: 100,
+      assignmentStartDate,
+      assignmentEndDate,
+      loadProfile: profile,
+      allocationPercent: 100,
     });
     return Number(average.toFixed(2));
   }
@@ -119,7 +127,9 @@ export class AssignmentsService {
       ? this.toUtcDayTimestamp(this.ensureValidLoadProfilePointDate(normalizedPoints[0].date))
       : Number.NaN;
     const lastPointDay = normalizedPoints[normalizedPoints.length - 1]
-      ? this.toUtcDayTimestamp(this.ensureValidLoadProfilePointDate(normalizedPoints[normalizedPoints.length - 1].date))
+      ? this.toUtcDayTimestamp(
+          this.ensureValidLoadProfilePointDate(normalizedPoints[normalizedPoints.length - 1].date),
+        )
       : Number.NaN;
 
     if (firstPointDay !== assignmentStartDay) {
@@ -229,12 +239,15 @@ export class AssignmentsService {
     }
   }
 
-  private async ensureUniqueEmployeeInProject(params: {
-    projectId: string;
-    employeeId: string;
-    excludeAssignmentId?: string;
-  }) {
-    const duplicate = await this.prisma.projectAssignment.findFirst({
+  private async ensureUniqueEmployeeInProject(
+    db: Tx,
+    params: {
+      projectId: string;
+      employeeId: string;
+      excludeAssignmentId?: string;
+    },
+  ) {
+    const duplicate = await db.projectAssignment.findFirst({
       where: {
         projectId: params.projectId,
         employeeId: params.employeeId,
@@ -248,46 +261,52 @@ export class AssignmentsService {
     }
   }
 
-  async create(workspaceId: string, dto: CreateAssignmentDto) {
-    const startDate = new Date(dto.assignmentStartDate);
-    const endDate = new Date(dto.assignmentEndDate);
-    const requestedAllocationPercent = dto.allocationPercent ?? 100;
-    this.ensureDateRange(startDate, endDate);
-    const normalizedLoadProfile = this.normalizeLoadProfile(dto.loadProfile, startDate, endDate);
-    const allocationPercent =
-      normalizedLoadProfile?.mode === 'curve'
-        ? this.calculateCurveAveragePercent(normalizedLoadProfile, startDate, endDate)
-        : requestedAllocationPercent;
+  async create(actor: Actor, dto: CreateAssignmentDto) {
+    const { workspaceId } = actor;
+    return planWrite(this.prisma, actor, async (tx) => {
+      const startDate = new Date(dto.assignmentStartDate);
+      const endDate = new Date(dto.assignmentEndDate);
+      const requestedAllocationPercent = dto.allocationPercent ?? 100;
+      this.ensureDateRange(startDate, endDate);
+      const normalizedLoadProfile = this.normalizeLoadProfile(dto.loadProfile, startDate, endDate);
+      const allocationPercent =
+        normalizedLoadProfile?.mode === 'curve'
+          ? this.calculateCurveAveragePercent(normalizedLoadProfile, startDate, endDate)
+          : requestedAllocationPercent;
 
-    const project = await this.prisma.project.findFirst({ where: { id: dto.projectId, workspaceId } });
-    if (!project) {
-      throw new NotFoundException(ErrorCode.PROJECT_NOT_FOUND);
-    }
+      const project = await tx.project.findFirst({ where: { id: dto.projectId, workspaceId } });
+      if (!project) {
+        throw new NotFoundException(ErrorCode.PROJECT_NOT_FOUND);
+      }
 
-    await this.ensureEmployeeInWorkspaceScope(workspaceId, dto.employeeId);
+      await this.ensureEmployeeInWorkspaceScope(workspaceId, dto.employeeId, tx);
 
-    await this.ensureUniqueEmployeeInProject({
-      projectId: dto.projectId,
-      employeeId: dto.employeeId,
-    });
-
-    return this.prisma.projectAssignment.create({
-      data: {
+      await this.ensureUniqueEmployeeInProject(tx, {
         projectId: dto.projectId,
         employeeId: dto.employeeId,
-        assignmentStartDate: startDate,
-        assignmentEndDate: endDate,
-        allocationPercent,
-        loadProfile: normalizedLoadProfile,
-        plannedHoursPerDay: dto.plannedHoursPerDay,
-        roleOnProject: dto.roleOnProject,
-      },
-      include: {
-        employee: {
-          include: { role: true },
+      });
+
+      const result = await tx.projectAssignment.create({
+        data: {
+          projectId: dto.projectId,
+          employeeId: dto.employeeId,
+          assignmentStartDate: startDate,
+          assignmentEndDate: endDate,
+          allocationPercent,
+          loadProfile: normalizedLoadProfile,
+          plannedHoursPerDay: dto.plannedHoursPerDay,
+          roleOnProject: dto.roleOnProject,
         },
-        project: true,
-      },
+        include: {
+          employee: {
+            include: { role: true },
+          },
+          project: true,
+        },
+      });
+      const { employee: _employee, project: _project, ...after } = result;
+      await record(tx, actor, 'assignment.create', null, after, 'a:' + result.id);
+      return result;
     });
   }
 
@@ -331,74 +350,147 @@ export class AssignmentsService {
     return assignment;
   }
 
-  async update(workspaceId: string, id: string, dto: UpdateAssignmentDto) {
-    const existing = await this.findOne(workspaceId, id);
+  async update(actor: Actor, id: string, dto: UpdateAssignmentDto, version: number) {
+    const { workspaceId } = actor;
+    return planWrite(this.prisma, actor, async (tx) => {
+      const existing = await tx.projectAssignment.findFirst({ where: { id, project: { workspaceId } } });
+      if (!existing) return conflict(null);
+      const column = dto.column;
+      if (column) {
+        const { start, end, expected, value } = column;
+        const day = 86400000;
+        if (
+          Object.entries(dto).some(([k, v]) => k !== 'column' && v !== undefined) ||
+          start % day ||
+          end % day ||
+          end < start ||
+          end - start >= 31 * day ||
+          start < Date.UTC(1900, 0) ||
+          end >= Date.UTC(2201, 0) ||
+          !Number.isInteger(version)
+        )
+          throw new BadRequestException('Некорректный период');
+        const source = {
+          ...existing,
+          assignmentStartDate: existing.assignmentStartDate.toISOString(),
+          assignmentEndDate: existing.assignmentEndDate.toISOString(),
+          allocationPercent: Number(existing.allocationPercent),
+        };
+        const actual = periodValues(source, start, end);
+        if (
+          existing.version !== version &&
+          (expected.length !== actual.length || actual.some((v, i) => v !== expected[i]))
+        )
+          return conflict(existing);
+        if (existing.version !== version) {
+          // A matching percentage alone cannot distinguish a moved/recreated row.
+          // Only rebase across a continuous chain of other column edits.
+          const history = await tx.planChange.findMany({
+            where: {
+              workspaceId,
+              operation: 'assignment.column',
+              details: { path: ['target'], equals: 'a:' + id },
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 100,
+            select: { details: true },
+          });
+          let cursor = existing.version;
+          const previous = new Map(
+            history.map(({ details }) => {
+              const item = details as unknown as { before: { version: number }; after: { version: number } };
+              return [item.after.version, item.before.version];
+            }),
+          );
+          while (cursor > version && previous.has(cursor)) cursor = previous.get(cursor)!;
+          if (cursor !== version) return conflict(existing);
+        }
+        dto = changeColumn(source, column, value) as UpdateAssignmentDto;
+      } else checkVersion(existing, version);
 
-    const nextStart = dto.assignmentStartDate ? new Date(dto.assignmentStartDate) : existing.assignmentStartDate;
-    const nextEnd = dto.assignmentEndDate ? new Date(dto.assignmentEndDate) : existing.assignmentEndDate;
-    this.ensureDateRange(nextStart, nextEnd);
-    const hasDateRangeChanges =
-      nextStart.getTime() !== existing.assignmentStartDate.getTime() ||
-      nextEnd.getTime() !== existing.assignmentEndDate.getTime();
+      const nextStart = dto.assignmentStartDate ? new Date(dto.assignmentStartDate) : existing.assignmentStartDate;
+      const nextEnd = dto.assignmentEndDate ? new Date(dto.assignmentEndDate) : existing.assignmentEndDate;
+      this.ensureDateRange(nextStart, nextEnd);
+      const hasDateRangeChanges =
+        nextStart.getTime() !== existing.assignmentStartDate.getTime() ||
+        nextEnd.getTime() !== existing.assignmentEndDate.getTime();
 
-    const projectId = dto.projectId ?? existing.projectId;
-    const employeeId = dto.employeeId ?? existing.employeeId;
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, workspaceId } });
-    if (!project) {
-      throw new NotFoundException(ErrorCode.PROJECT_NOT_FOUND);
-    }
+      const projectId = dto.projectId ?? existing.projectId;
+      const employeeId = dto.employeeId ?? existing.employeeId;
+      const project = await tx.project.findFirst({ where: { id: projectId, workspaceId } });
+      if (!project) {
+        throw new NotFoundException(ErrorCode.PROJECT_NOT_FOUND);
+      }
 
-    await this.ensureEmployeeInWorkspaceScope(workspaceId, employeeId);
+      await this.ensureEmployeeInWorkspaceScope(workspaceId, employeeId, tx);
 
-    await this.ensureUniqueEmployeeInProject({
-      projectId,
-      employeeId,
-      excludeAssignmentId: id,
-    });
+      await this.ensureUniqueEmployeeInProject(tx, {
+        projectId,
+        employeeId,
+        excludeAssignmentId: id,
+      });
 
-    const normalizedExplicitLoadProfile = this.normalizeLoadProfile(dto.loadProfile, nextStart, nextEnd);
-    const storedLoadProfile = this.readStoredLoadProfile(existing.loadProfile);
-    const scaledLoadProfile =
-      dto.loadProfile === undefined && hasDateRangeChanges && storedLoadProfile
-        ? this.scaleCurveProfilePointsToRange({
-            profile: storedLoadProfile,
-            previousStart: existing.assignmentStartDate,
-            previousEnd: existing.assignmentEndDate,
-            nextStart,
-            nextEnd,
-          })
-        : undefined;
-    const nextLoadProfile = dto.loadProfile !== undefined ? normalizedExplicitLoadProfile : scaledLoadProfile;
-    const effectiveLoadProfileForAllocation =
-      nextLoadProfile ?? (dto.loadProfile === undefined ? storedLoadProfile ?? undefined : undefined);
-    const nextAllocationPercent =
-      effectiveLoadProfileForAllocation?.mode === 'curve'
-        ? this.calculateCurveAveragePercent(effectiveLoadProfileForAllocation, nextStart, nextEnd)
-        : dto.allocationPercent;
+      const normalizedExplicitLoadProfile = this.normalizeLoadProfile(dto.loadProfile, nextStart, nextEnd);
+      const storedLoadProfile = this.readStoredLoadProfile(existing.loadProfile);
+      const scaledLoadProfile =
+        dto.loadProfile === undefined && hasDateRangeChanges && storedLoadProfile
+          ? this.scaleCurveProfilePointsToRange({
+              profile: storedLoadProfile,
+              previousStart: existing.assignmentStartDate,
+              previousEnd: existing.assignmentEndDate,
+              nextStart,
+              nextEnd,
+            })
+          : undefined;
+      const nextLoadProfile = dto.loadProfile !== undefined ? normalizedExplicitLoadProfile : scaledLoadProfile;
+      const effectiveLoadProfileForAllocation =
+        nextLoadProfile ?? (dto.loadProfile === undefined ? (storedLoadProfile ?? undefined) : undefined);
+      const nextAllocationPercent =
+        effectiveLoadProfileForAllocation?.mode === 'curve'
+          ? this.calculateCurveAveragePercent(effectiveLoadProfileForAllocation, nextStart, nextEnd)
+          : dto.allocationPercent;
 
-    return this.prisma.projectAssignment.update({
-      where: { id },
-      data: {
-        projectId: dto.projectId,
-        employeeId: dto.employeeId,
-        assignmentStartDate: dto.assignmentStartDate ? new Date(dto.assignmentStartDate) : undefined,
-        assignmentEndDate: dto.assignmentEndDate ? new Date(dto.assignmentEndDate) : undefined,
-        allocationPercent: nextAllocationPercent,
-        loadProfile: nextLoadProfile,
-        plannedHoursPerDay: dto.plannedHoursPerDay,
-        roleOnProject: dto.roleOnProject,
-      },
-      include: {
-        employee: {
-          include: { role: true },
+      const result = await tx.projectAssignment.update({
+        where: { id, version: existing.version },
+        data: {
+          projectId: dto.projectId,
+          employeeId: dto.employeeId,
+          assignmentStartDate: dto.assignmentStartDate ? new Date(dto.assignmentStartDate) : undefined,
+          assignmentEndDate: dto.assignmentEndDate ? new Date(dto.assignmentEndDate) : undefined,
+          allocationPercent: nextAllocationPercent,
+          loadProfile: nextLoadProfile,
+          plannedHoursPerDay: dto.plannedHoursPerDay,
+          roleOnProject: dto.roleOnProject,
         },
-        project: true,
-      },
+        include: {
+          employee: {
+            include: { role: true },
+          },
+          project: true,
+        },
+      });
+      const { employee: _employee, project: _project, ...after } = result;
+      await record(
+        tx,
+        actor,
+        column ? 'assignment.column' : 'assignment.update',
+        existing,
+        after,
+        'a:' + result.id,
+      );
+      return result;
     });
   }
 
-  async remove(workspaceId: string, id: string) {
-    await this.findOne(workspaceId, id);
-    return this.prisma.projectAssignment.delete({ where: { id } });
+  async remove(actor: Actor, id: string, version: number) {
+    return planWrite(this.prisma, actor, async (tx) => {
+      const row = await tx.projectAssignment.findFirst({
+        where: { id, project: { workspaceId: actor.workspaceId } },
+      });
+      if (!row) return conflict(null);
+      checkVersion(row, version);
+      await record(tx, actor, 'assignment.delete', row, null, 'a:' + id);
+      return tx.projectAssignment.delete({ where: { id, version } });
+    });
   }
 }

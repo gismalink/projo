@@ -48,8 +48,8 @@ type TimelineTabProps = {
   onOpenProjectModal: () => void;
   onAutoSaveProjectMeta: (
     projectId: string,
-    payload: { code: string; name: string; startDate: string; endDate: string; teamTemplateId?: string | null },
-  ) => Promise<void>;
+    payload: import('../../api/client').UpdateProjectPayload, version:number,
+  ) => Promise<number|undefined>;
   onCopyProject: (projectId: string) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
   onOpenAssignmentModal: (projectId: string, employeeId?: string) => void;

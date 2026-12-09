@@ -1,6 +1,6 @@
 import type { AssignmentLoadChange } from '../../api/client';
 import { FormEvent } from 'react';
-import { api, AssignmentItem } from '../../api/client';
+import { api } from '../../api/client';
 import { isoToInputDate } from '../app-helpers';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast, runWithErrorToastVoid } from './handler-utils';
@@ -13,6 +13,10 @@ export function createAssignmentsHandlers({
   refreshEditedProject,
   refreshData,
 }: HandlerDeps) {
+  function versionOf(id:string) {
+    return Object.values(state.projectDetails).flatMap(detail=>detail.assignments).find(row=>row.id===id)?.version
+      ?? state.assignments.find(item=>item.id===id)?.version ?? 0;
+  }
   function handleEditorAssignmentChange(projectId: string, assignmentId: string) {
     if (state.selectedProjectId === projectId && state.editAssignmentId === assignmentId) {
       state.setEditAssignmentId('');
@@ -74,7 +78,7 @@ export function createAssignmentsHandlers({
             assignmentEndDate: new Date(state.editAssignmentEndDate).toISOString(),
             allocationPercent: state.editAssignmentPercent,
           },
-          state.token as string,
+          state.token as string, versionOf(state.editAssignmentId),
         );
         await refreshData(state.token as string, state.selectedYear, state.selectedProjectId as string);
       },
@@ -88,7 +92,7 @@ export function createAssignmentsHandlers({
     if (!state.token) return;
     await runWithErrorToast({
       operation: async () => {
-        await api.deleteAssignment(assignmentId, state.token as string);
+        await api.deleteAssignment(assignmentId, state.token as string,versionOf(assignmentId));
         await refreshData(state.token as string, state.selectedYear, projectId);
       },
       fallbackMessage: t.uiUpdateAssignmentFailed,
@@ -112,7 +116,7 @@ export function createAssignmentsHandlers({
             assignmentStartDate: nextStartIso,
             assignmentEndDate: nextEndIso,
           },
-          state.token as string,
+          state.token as string, versionOf(assignmentId),
         );
         await refreshData(state.token as string, state.selectedYear, projectId);
       },
@@ -130,39 +134,11 @@ export function createAssignmentsHandlers({
     if (!state.token) return;
     const updated = await runWithErrorToastVoid({
       operation: async () => {
-        const updated = (await api.updateAssignment(
+        await api.updateAssignment(
           assignmentId,
           change,
           state.token as string,
-        )) as AssignmentItem;
-
-        state.setAssignments((prev) => prev.map((item) => (item.id === assignmentId ? { ...item, ...updated } : item)));
-        state.setProjectDetails((prev) => {
-          const detail = prev[projectId];
-          if (!detail) return prev;
-
-          const nextAssignments = detail.assignments.map((assignment) =>
-            assignment.id === assignmentId
-              ? {
-                  ...assignment,
-                  assignmentStartDate: updated.assignmentStartDate,
-                  assignmentEndDate: updated.assignmentEndDate,
-                  allocationPercent: updated.allocationPercent,
-                  loadProfile: updated.loadProfile ?? null,
-                  plannedHoursPerDay: updated.plannedHoursPerDay,
-                  roleOnProject: updated.roleOnProject,
-                }
-              : assignment,
-          );
-
-          return {
-            ...prev,
-            [projectId]: {
-              ...detail,
-              assignments: nextAssignments,
-            },
-          };
-        });
+          versionOf(assignmentId));
 
         await refreshEditedProject(state.token as string, projectId);
       },

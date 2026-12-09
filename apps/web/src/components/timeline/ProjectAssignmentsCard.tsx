@@ -656,7 +656,7 @@ export function ProjectAssignmentsCard(props: ProjectAssignmentsCardProps) {
         ) : (
           sortedAssignments.map((assignment) => (
             <div
-              key={assignment.id}
+              key={assignment.id} data-plan-target={"a:"+assignment.id}
               className={
                 highlightedEmployeeId
                   ? assignment.employeeId === highlightedEmployeeId

@@ -6,7 +6,7 @@ import { ImportsService } from './imports.service';
 
 type AuthenticatedRequest = {
   user: {
-    userId: string;
+    userId: string; workspaceId: string;
   };
 };
 
@@ -34,19 +34,19 @@ export class ImportsController {
     if (!file?.buffer || file.buffer.length === 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_FILE_REQUIRED);
     }
-    return this.importsService.previewCompanyXlsx(req.user.userId, file.buffer, body?.sheetName);
+    return this.importsService.previewCompanyXlsx(req.user.workspaceId, file.buffer, body?.sheetName);
   }
 
   @Post('apply')
   @UseInterceptors(FileInterceptor('file'))
   apply(
     @Req() req: AuthenticatedRequest,
-    @Body() body?: { sheetName?: string; targetWorkspaceId?: string },
+    @Body() body?: { sheetName?: string; targetWorkspaceId?: string; digest?: string },
     @UploadedFile() file?: { buffer?: Buffer },
   ) {
     if (!file?.buffer || file.buffer.length === 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_FILE_REQUIRED);
     }
-    return this.importsService.applyCompanyXlsx(req.user.userId, file.buffer, body?.sheetName, body?.targetWorkspaceId);
+    return this.importsService.applyCompanyXlsx(req.user.userId, file.buffer, body?.sheetName, body?.targetWorkspaceId, body?.digest);
   }
 }

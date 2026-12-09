@@ -50,8 +50,8 @@ type ProjectTimelineItemProps = {
   onToggleProject: (projectId: string) => void;
   onAutoSaveProjectMeta: (
     projectId: string,
-    payload: { code: string; name: string; startDate: string; endDate: string; teamTemplateId?: string | null },
-  ) => Promise<void>;
+    payload: import('../../api/client').UpdateProjectPayload, version:number,
+  ) => Promise<number|undefined>;
   onCopyProject: (projectId: string) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
   onOpenAssignmentModal: (projectId: string, employeeId?: string) => void;
@@ -154,64 +154,81 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
   const [draftTeamTemplateId, setDraftTeamTemplateId] = useState(detail?.teamTemplate?.id ?? '');
   const editPopoverRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    setDraftCode(row.code);
-    setDraftName(row.name);
-    setDraftStartDate(row.startDate.slice(0, 10));
-    setDraftEndDate(row.endDate.slice(0, 10));
-    setDraftTeamTemplateId(detail?.teamTemplate?.id ?? '');
-  }, [detail?.teamTemplate?.id, row.code, row.endDate, row.name, row.startDate]);
+  const current = {
+    code: row.code,
+    name: row.name,
+    startDate: row.startDate.slice(0, 10),
+    endDate: row.endDate.slice(0, 10),
+    teamTemplateId: detail?.teamTemplate?.id ?? '',
+  };
+  const baseline = useRef({ values: current, version: row.version });
+  const queue = useRef(Promise.resolve());
+  const pending = useRef<(() => void) | null>(null);
+  // Unmounting on a year or tab change must flush the outstanding debounce as well.
+  useEffect(
+    () => () => {
+      pending.current?.();
+    },
+    [],
+  );
+  const save = useRef(onAutoSaveProjectMeta);
+  save.current = onAutoSaveProjectMeta;
 
+  function openEditor() {
+    baseline.current = { values: current, version: row.version };
+    setDraftCode(current.code);
+    setDraftName(current.name);
+    setDraftStartDate(current.startDate);
+    setDraftEndDate(current.endDate);
+    setDraftTeamTemplateId(current.teamTemplateId);
+    setIsProjectEditOpen(true);
+  }
+  function closeEditor() {
+    pending.current?.();
+    setIsProjectEditOpen(false);
+  }
   useEffect(() => {
     if (!isProjectEditOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      const root = editPopoverRef.current;
-      if (!root) return;
-      if (root.contains(event.target as Node)) return;
-      setIsProjectEditOpen(false);
+    const outside = (e: MouseEvent) => {
+      if (!editPopoverRef.current?.contains(e.target as Node)) closeEditor();
     };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-    };
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
   }, [isProjectEditOpen]);
 
   useEffect(() => {
     if (!isProjectEditOpen) return;
-
-    const nextCode = draftCode.trim();
-    const nextName = draftName.trim();
-    if (!nextCode || !nextName || !draftStartDate || !draftEndDate) return;
-
-    if (new Date(draftStartDate) > new Date(draftEndDate)) return;
-
-    const baselineCode = row.code.trim();
-    const baselineName = row.name.trim();
-    const baselineStart = row.startDate.slice(0, 10);
-    const baselineEnd = row.endDate.slice(0, 10);
-    const baselineTeamTemplateId = detail?.teamTemplate?.id ?? '';
-    const unchanged =
-      nextCode === baselineCode &&
-      nextName === baselineName &&
-      draftStartDate === baselineStart &&
-      draftEndDate === baselineEnd &&
-      draftTeamTemplateId === baselineTeamTemplateId;
-
-    if (unchanged) return;
-
-    const timer = window.setTimeout(() => {
-      void onAutoSaveProjectMeta(row.id, {
-        code: nextCode,
-        name: nextName,
-        startDate: new Date(draftStartDate).toISOString(),
-        endDate: new Date(draftEndDate).toISOString(),
-        teamTemplateId: draftTeamTemplateId || null,
+    const values = {
+      code: draftCode.trim(),
+      name: draftName.trim(),
+      startDate: draftStartDate,
+      endDate: draftEndDate,
+      teamTemplateId: draftTeamTemplateId,
+    };
+    if (!values.code || !values.name || !values.startDate || !values.endDate || values.startDate > values.endDate)
+      return;
+    const flush = () => {
+      if (pending.current !== flush) return;
+      pending.current = null;
+      queue.current = queue.current.then(async () => {
+        const base = baseline.current;
+        const patch = Object.fromEntries(
+          (Object.keys(values) as (keyof typeof values)[])
+            .filter((key) => values[key] !== base.values[key])
+            .map((key) => [key, values[key]]),
+        );
+        if (!Object.keys(patch).length) return;
+        const version = await save.current(row.id, patch, base.version);
+        if (version && baseline.current === base) baseline.current = { values, version };
       });
-    }, AUTOSAVE_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [detail?.teamTemplate?.id, draftCode, draftEndDate, draftName, draftStartDate, draftTeamTemplateId, isProjectEditOpen, onAutoSaveProjectMeta, row.code, row.endDate, row.id, row.name, row.startDate]);
+    };
+    pending.current = flush;
+    const timer = window.setTimeout(flush, AUTOSAVE_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      if (pending.current === flush) pending.current = null;
+    };
+  }, [draftCode, draftEndDate, draftName, draftStartDate, draftTeamTemplateId, isProjectEditOpen, row.id]);
 
   const warningText = projectErrors?.map(item => item.message).join(' · ');
   const editProjectTooltip = `${t.editProjectMeta}: ${row.code}`;
@@ -225,6 +242,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
 
   return (
     <div
+      data-plan-target={"p:"+row.id}
       className={(() => {
         const classes = ['timeline-project-item'];
         if (isExpanded) classes.push('selected');
@@ -290,7 +308,7 @@ export function ProjectTimelineItem(props: ProjectTimelineItemProps) {
               <button
                 type="button"
                 className="timeline-meta-icon-btn"
-                onClick={() => setIsProjectEditOpen((prev) => !prev)}
+                onClick={isProjectEditOpen ? closeEditor : openEditor}
                 aria-label={editProjectTooltip}
               >
                 <Icon name="edit" />

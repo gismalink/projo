@@ -22,6 +22,7 @@
     "test:e2e:api": "node --test ./scripts/e2e-api-smoke.test.mjs",
     "test:e2e:api:core": "E2E_SUITE=core node --test ./scripts/e2e-api-smoke.test.mjs",
     "test:e2e:api:extended": "E2E_SUITE=extended node --test ./scripts/e2e-api-smoke.test.mjs",
+    "test:e2e:collaboration": "node --test scripts/collaboration.test.mjs",
     "test:e2e:resources": "node --test scripts/resource-plan.test.mjs",
     "test:e2e:api:gate": "node ./scripts/e2e-api-smoke-gate.mjs",
     "test:e2e:api:gate:core": "E2E_SUITE=core node ./scripts/e2e-api-smoke-gate.mjs",

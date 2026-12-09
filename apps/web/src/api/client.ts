@@ -113,6 +113,7 @@ export type CompanyXlsxImportSheetsResponse = {
 };
 
 export type CompanyXlsxImportPreviewResponse = {
+  digest: string;
   counts: {
     projects: number;
     employees: number;
@@ -191,6 +192,7 @@ export type ProjectSpaceNameResponse = {
 };
 
 export type ProjectTimelineRow = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -204,6 +206,7 @@ export type ProjectTimelineRow = {
 };
 
 export type ProjectListItem = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -380,7 +383,9 @@ export type CreateAssignmentPayload = {
   };
 };
 
+type ColumnPatch = {column: {start:number;end:number;value:number;expected:number[]}};
 export type AssignmentLoadChange =
+  | ColumnPatch
   | {
       loadProfile: { mode: 'curve'; points: Array<{ date: string; value: number }> };
       assignmentStartDate?: string;
@@ -388,7 +393,7 @@ export type AssignmentLoadChange =
     }
   | { loadProfile: { mode: 'flat' }; allocationPercent: number };
 
-export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload>;
+export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload> | ColumnPatch;
 
 export type CostRateItem = {
   id: string;
@@ -416,6 +421,7 @@ export type CreateCostRatePayload = {
 export type UpdateCostRatePayload = Partial<CreateCostRatePayload>;
 
 export type AssignmentItem = {
+  version: number;
   id: string;
   projectId: string;
   employeeId: string;
@@ -434,6 +440,7 @@ export type AssignmentItem = {
 };
 
 export type ProjectDetail = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -471,6 +478,7 @@ export type ProjectDetail = {
     missingRateHours: number;
   };
   assignments: Array<{
+    version: number;
     id: string;
     projectId: string;
     employeeId: string;
@@ -628,6 +636,43 @@ export async function requestFormData<T>(path: string, formData: FormData, token
 
 export type PlanVisitor = { userId: string; fullName: string; canEdit: boolean };
 
+let pendingWrites = 0;
+async function saveVersion<T>(path: string, options: RequestInit, token: string, version: number) {
+  const write = (v: number) => request<T>(path + '?version=' + v, options, token);
+  const notify = () => window.dispatchEvent(new CustomEvent('plan:saving', { detail: pendingWrites }));
+  pendingWrites++;
+  notify();
+  try {
+    try {
+      return await write(version);
+    } catch (e) {
+      if (
+        !(e instanceof ApiError) ||
+        e.status !== 409 ||
+        !e.details ||
+        typeof e.details !== 'object' ||
+        !('currentVersion' in e.details)
+      )
+        throw e;
+      const next = e.details.currentVersion;
+      window.dispatchEvent(new Event('plan:changed'));
+      if (typeof next === 'number' && options.method === 'PATCH') {
+        if (
+          window.confirm(
+            'Запись уже изменена. ОК — применить мою правку поверх новой версии. Отмена — загрузить актуальную версию.',
+          )
+        )
+          return await write(next);
+        throw new DOMException('Loaded current version', 'AbortError');
+      }
+      throw e;
+    }
+  } finally {
+    pendingWrites--;
+    notify();
+  }
+}
+
 export const api = {
   visitPlan: (tabId: string, token: string) =>
     request<PlanVisitor[]>('/presence/' + tabId, { method: 'POST' }, token),
@@ -673,8 +718,9 @@ export const api = {
     }
     return requestFormData<CompanyXlsxImportPreviewResponse>('/imports/xlsx/company/preview', formData, token);
   },
-  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string, targetWorkspaceId?: string) => {
+  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string, targetWorkspaceId?: string, digest?: string) => {
     const formData = new FormData();
+    if (digest) formData.append('digest', digest);
     if (targetWorkspaceId) formData.append('targetWorkspaceId', targetWorkspaceId);
     formData.append('file', file);
     if (sheetName) {
@@ -812,16 +858,16 @@ export const api = {
   getCalendarHealth: (token: string) => request<CalendarHealthResponse>('/calendar/health/status', {}, token),
   createProject: (payload: CreateProjectPayload, token: string) =>
     request('/projects', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateProject: (projectId: string, payload: UpdateProjectPayload, token: string) =>
-    request(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
+  updateProject: (projectId: string, payload: UpdateProjectPayload, token: string, version: number) =>
+    saveVersion<ProjectListItem>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token, version),
   copyProject: (projectId: string, payload: CopyProjectPayload | undefined, token: string) =>
     request<ProjectListItem>(`/projects/${projectId}/copy`, { method: 'POST', body: JSON.stringify(payload ?? {}) }, token),
-  deleteProject: (projectId: string, token: string) => request(`/projects/${projectId}`, { method: 'DELETE' }, token),
+  deleteProject: (projectId: string, token: string, version: number) => saveVersion<ProjectListItem>(`/projects/${projectId}`, { method: 'DELETE' }, token, version),
   createAssignment: (payload: CreateAssignmentPayload, token: string) =>
     request('/assignments', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateAssignment: (assignmentId: string, payload: UpdateAssignmentPayload, token: string) =>
-    request(`/assignments/${assignmentId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
-  deleteAssignment: (assignmentId: string, token: string) => request(`/assignments/${assignmentId}`, { method: 'DELETE' }, token),
+  updateAssignment: (assignmentId: string, payload: UpdateAssignmentPayload, token: string, version: number) =>
+    saveVersion<AssignmentItem>(`/assignments/${assignmentId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token, version),
+  deleteAssignment: (assignmentId: string, token: string, version: number) => saveVersion<AssignmentItem>(`/assignments/${assignmentId}`, { method: 'DELETE' }, token, version),
   getYearDetails: (year: number, token: string) => request<ProjectDetail[]>(`/projects/year/${year}/details`, {}, token),
   getCostRates: (token: string) => request<CostRateItem[]>('/cost-rates', {}, token),
   createCostRate: (payload: CreateCostRatePayload, token: string) =>

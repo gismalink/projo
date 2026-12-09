@@ -1,3 +1,4 @@
+import { record } from '../collaboration/write';
 import {
   BadRequestException,
   ConflictException,
@@ -45,7 +46,7 @@ function snapshot(a: ProjectAssignment | null) {
       }
     : null;
 }
-type ChangeItem = { employeeId: string; before: ReturnType<typeof snapshot>; id: string; after: string };
+type ChangeItem = { employeeId: string; before: ReturnType<typeof snapshot>; id: string; after: string; version: number };
 type TransferRecord = { year: number; projectId: string; items: ChangeItem[] };
 
 @Injectable()
@@ -121,6 +122,7 @@ export class ResourcePlanService {
         ? tx.planChange.findFirst({
             where: {
               workspaceId: ws.id,
+              actorUserId: actor.userId,
               operation: { in: ['resource.transfer', 'resource.undo'] },
               details: { path: ['year'], equals: year },
             },
@@ -259,7 +261,7 @@ export class ResourcePlanService {
       create: { projectId, employeeId, ...data },
       update: data,
     });
-    return { employeeId, before: snapshot(before), id: after.id, after: after.updatedAt.toISOString() };
+    return { employeeId, before: snapshot(before), id: after.id, after: after.updatedAt.toISOString(), version: after.version };
   }
 
   cell(
@@ -285,8 +287,13 @@ export class ResourcePlanService {
       if (!p) throw new NotFoundException();
       const current = p.rows.find((r) => r.employeeId === body.employeeId)?.months[body.month - 1] ?? 0;
       if (current !== body.expected) throw new ConflictException('Ячейку изменили. Обновите план.');
-      if (current !== body.percent)
+      if (current !== body.percent) {
+        const where = {projectId:p.id, employeeId:body.employeeId};
+        const before = await tx.projectAssignment.findFirst({where});
         await this.writeMonths(tx, actor, year, p.id, body.employeeId, new Map([[body.month, body.percent]]));
+        const after = await tx.projectAssignment.findFirstOrThrow({where});
+        await record(tx,actor,before?'assignment.update':'assignment.create',before,after,'a:'+after.id);
+      }
       return { saved: true };
     });
   }
@@ -303,7 +310,7 @@ export class ResourcePlanService {
       if (typeof body.viewerFinancials === 'boolean') {
         await tx.workspace.update({
           where: { id: actor.workspaceId },
-          data: { viewerFinancials: body.viewerFinancials },
+          data: { viewerFinancials: body.viewerFinancials, planRevision: {increment:1} },
         });
       } else {
         const { projectId, limit } = body;
@@ -410,7 +417,7 @@ export class ResourcePlanService {
       const data = record.details as unknown as TransferRecord;
       for (const item of data.items) {
         const current = await tx.projectAssignment.findUnique({ where: { id: item.id } });
-        if (!current || current.updatedAt.toISOString() !== item.after)
+        if (!current || current.version !== item.version)
           throw new ConflictException('Назначение изменено после замены');
         if (!item.before) await tx.projectAssignment.delete({ where: { id: item.id } });
         else
@@ -425,6 +432,7 @@ export class ResourcePlanService {
             },
           });
       }
+      await tx.planChange.update({where:{id},data:{undone:true}});
       await tx.planChange.create({
         data: {
           workspaceId: actor.workspaceId,

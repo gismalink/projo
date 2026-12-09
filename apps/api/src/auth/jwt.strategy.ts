@@ -9,6 +9,7 @@ import { parseJwtSecretMap } from './jwt-secrets';
 import * as bcrypt from 'bcrypt';
 
 type JwtPayload = {
+  exp?: number;
   sub: string;
   email?: string | null;
   role?: AppRoleValue | string;
@@ -108,7 +109,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     return {
-      workspaceBound: Boolean(payload.workspaceId),
+      workspaceBound: Boolean(payload.workspaceId), exp: payload.exp,
       userId: context.user.id,
       email: context.user.email,
       role: context.workspaceRole,

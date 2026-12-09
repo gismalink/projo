@@ -1,5 +1,5 @@
 import { clampPercent, createAssignmentLoadPercentResolver } from '@projo/shared';
-import type { AssignmentItem, AssignmentLoadChange } from '../../api/client';
+import type { AssignmentItem } from '../../api/client';
 
 const dayMs = 86_400_000;
 const day = (date: string) => Math.floor(Date.parse(date) / dayMs) * dayMs;
@@ -69,52 +69,4 @@ export function loadColumns(
   return columns;
 }
 
-export function changeColumn(
-  source: LoadSource,
-  { start, end }: LoadColumn,
-  value: number,
-): AssignmentLoadChange {
-  const first = day(source.assignmentStartDate);
-  const last = day(source.assignmentEndDate);
-  const nextFirst = Math.min(first, start);
-  const nextLast = Math.max(last, end);
-  if (nextFirst === nextLast) return { loadProfile: { mode: 'flat' }, allocationPercent: value };
-
-  const resolve = createAssignmentLoadPercentResolver(source);
-  const values = new Map<number, number>();
-  for (const point of source.loadProfile?.points ?? []) {
-    const time = day(point.date);
-    if (time < start || time > end) values.set(time, point.value);
-  }
-  // Pin both sides of each step so interpolation cannot alter neighboring days.
-  for (const time of [first, start - dayMs, end + dayMs, last]) {
-    if (time >= first && time <= last && !values.has(time)) values.set(time, resolve(new Date(time)));
-  }
-  // Extending an assignment must not interpolate across unassigned periods.
-  if (end + dayMs < first) {
-    values.set(end + dayMs, 0);
-    values.set(first - dayMs, 0);
-  }
-  if (start - dayMs > last) {
-    values.set(last + dayMs, 0);
-    values.set(start - dayMs, 0);
-  }
-  values.set(start, value);
-  values.set(end, value);
-  const points = [...values]
-    .sort(([a], [b]) => a - b)
-    .map(([time, value]) => ({
-      date:
-        time === first
-          ? source.assignmentStartDate
-          : time === last
-            ? source.assignmentEndDate
-            : new Date(time).toISOString(),
-      value,
-    }));
-  return {
-    loadProfile: { mode: 'curve', points },
-    ...(nextFirst < first && { assignmentStartDate: new Date(nextFirst).toISOString() }),
-    ...(nextLast > last && { assignmentEndDate: new Date(nextLast).toISOString() }),
-  };
-}
+export { changeColumn } from '@projo/shared';

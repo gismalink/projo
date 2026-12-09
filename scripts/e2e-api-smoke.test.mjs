@@ -22,6 +22,10 @@ let apiAvailabilityChecked = false;
 let apiAvailabilityError = '';
 
 async function request(path, options = {}) {
+  if (['PATCH','DELETE'].includes(options.method) && /^\/(projects|assignments)\/[^/]+$/.test(path)) {
+    const current = await request(path, {headers:options.headers});
+    path += '?version=' + current.payload?.version;
+  }
   const response = await fetch(`${baseUrl}${path}`, options);
   const text = await response.text();
   let payload = null;
@@ -1742,10 +1746,14 @@ smokeTest('Review: concurrent XLSX retries and rollback of a conflicting merge',
     for (const row of rows) sheet.addRow([...row, ...Array(12).fill(50)]);
     return new Blob([await workbook.xlsx.writeBuffer()]);
   }
-  function apply(file, target, status = 201) {
+  async function apply(file, target, status = 201) {
     const body = new FormData();
     body.set('file', file, 'plan.xlsx');
-    if (target) body.set('targetWorkspaceId', target);
+    if (target) {
+      const preview = await reviewRequest(token,'POST','/imports/xlsx/company/preview',body);
+      body.set('digest',preview.digest);
+      body.set('targetWorkspaceId',target);
+    }
     return reviewRequest(owner.accessToken, 'POST', '/imports/xlsx/company/apply', body, status);
   }
   const rows = [['Existing', 'First Employee']];

@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { record } from "../collaboration/write";
+import { ConflictException, BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Actor, ResourcePlanService, scope, Tx } from './resource-plan.service';
 import { checkYear, monthStart, DAY } from './monthly';
@@ -37,8 +38,8 @@ export class ResourceWorkbookService {
   ) {
     checkYear(year);
     if (!file?.length) throw new BadRequestException('Выберите XLSX');
-    const digest = createHash('sha256').update(file).digest('hex');
-    if (apply && expected !== digest) throw new BadRequestException('Повторите предпросмотр');
+    const fileHash = createHash('sha256').update(file).digest('hex');
+    let digest = fileHash;
     // Validate financial access before reading a workbook containing payroll.
     if (!newCompany && !(await this.plans.transaction((tx) => this.plans.access(tx, actor))).owner)
       throw new ForbiddenException();
@@ -56,7 +57,11 @@ export class ResourceWorkbookService {
         let workspaceId = actor.workspaceId;
         if (newCompany) {
           const prior = await tx.importReceipt.findUnique({ where: { key } });
-          if (prior && apply) return { counts, digest, workspaceId: prior.workspaceId };
+          if (prior && apply) {
+            digest=createHash('sha256').update(JSON.stringify([fileHash,year,null])).digest('hex');
+            if(expected!==digest) throw new ConflictException('Повторите предпросмотр.');
+            return { counts, digest, workspaceId: prior.workspaceId };
+          }
           const company = await tx.company.create({
             data: {
               ownerUserId: actor.userId,
@@ -77,7 +82,10 @@ export class ResourceWorkbookService {
         const { ws, owner } = await this.plans.access(tx, target);
         if (!owner) throw new ForbiddenException();
         if (!ws.companyId) throw new BadRequestException('Выберите план компании');
+        digest = createHash('sha256').update(JSON.stringify([fileHash,year,newCompany ? null : [workspaceId,ws.planRevision]])).digest('hex');
+        if (apply && expected !== digest) throw new ConflictException('План или файл изменился. Повторите предпросмотр.');
         await this.merge(tx, target, year, ws.companyId, data);
+        if (apply) await record(tx,target,'import.xlsx',null,{year,...counts});
         if (!apply) throw new PreviewComplete(counts);
         if (newCompany)
           await tx.importReceipt.create({ data: { key, workspaceId, result: { counts, digest } } });

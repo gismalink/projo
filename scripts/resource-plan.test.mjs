@@ -87,6 +87,7 @@ test('annual resource plan through HTTP and XLSX', async () => {
   assert.deepEqual(preview.counts, { projects: 2, employees: 3, assignments: 3 });
   assert.equal((await http(t, path)).projects.length, 0);
   await apply(t, path, bytes);
+  await upload(t, path + '/import', bytes, preview.digest, 409);
   await apply(t, path, bytes);
   let plan = await http(t, path);
   const a = plan.projects.find((p) => p.name === 'А'),
@@ -200,7 +201,7 @@ test('annual resource plan through HTTP and XLSX', async () => {
   const assignment = (await http(t, '/assignments')).find(
     (v) => v.employeeId === ivan.id && v.projectId === a.id,
   );
-  await http(t, '/assignments/' + assignment.id, 'PATCH', {
+  await http(t, '/assignments/' + assignment.id + '?version=' + assignment.version, 'PATCH', {
     loadProfile: {
       mode: 'curve',
       points: [

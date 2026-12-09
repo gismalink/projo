@@ -38,7 +38,7 @@ export function createTimelineHandlers({
             endDate: nextEndIso,
             shiftAssignments,
           },
-          state.token as string,
+          state.token as string, state.timeline.find(item=>item.id===projectId)?.version ?? 0,
         );
 
         await refreshData(state.token as string, state.selectedYear, projectId);

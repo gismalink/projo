@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type PlanVisitor } from '../../api/client';
+import { Collaboration } from './Collaboration';
 import { Icon } from '../Icon';
 import { toInitials } from '../initials';
 
@@ -12,6 +13,7 @@ function avatarColor(id: string) {
 }
 
 export function PlanPresence({ token, t }: { token: string; t: Record<string, string> }) {
+  const [id] = useState(()=>crypto.randomUUID());
   const [visitors, setVisitors] = useState<PlanVisitor[]>([]);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export function PlanPresence({ token, t }: { token: string; t: Record<string, st
         leave();
         setVisitors([]);
       } else if (!tabId) {
-        tabId = crypto.randomUUID();
+        tabId = id;
         void refresh(tabId);
       }
     }
@@ -57,10 +59,11 @@ export function PlanPresence({ token, t }: { token: string; t: Record<string, st
       window.removeEventListener('pageshow', sync);
       leave();
     };
-  }, [token]);
+  }, [token,id]);
 
-  if (!visitors.length) return null;
+
   return (
+    <><Collaboration token={token} tabId={id}/>
     <ul className="plan-presence" aria-label={t.viewingPlan}>
       {visitors.map(({ userId, fullName, canEdit }) => {
         const label = fullName + ' · ' + (canEdit ? t.presenceEdit : t.presenceView);
@@ -73,6 +76,6 @@ export function PlanPresence({ token, t }: { token: string; t: Record<string, st
           </li>
         );
       })}
-    </ul>
+    </ul></>
   );
 }

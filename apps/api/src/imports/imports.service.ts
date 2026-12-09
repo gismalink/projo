@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { record } from "../collaboration/write";
+import { ConflictException, BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
 import ExcelJS from 'devextreme-exceljs-fork';
 import { ErrorCode } from '../common/error-codes';
@@ -374,7 +375,7 @@ export class ImportsService {
     return found ?? null;
   }
 
-  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport, targetId?: string, requestIdentity?: string): Promise<ApplyResponse> {
+  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport, targetId?: string, requestIdentity?: string, expected?: string): Promise<ApplyResponse> {
     if (parsed.errors.length > 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
     }
@@ -383,6 +384,7 @@ export class ImportsService {
     return this.prisma.$transaction(async tx => {
       // Serialize retries and concurrent merges into the same plan.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${targetId ?? key}, 0))`;
+      if (targetId) await tx.$queryRaw`SELECT id FROM "Workspace" WHERE id = ${targetId} FOR UPDATE`;
       const target = targetId ? await tx.workspace.findFirst({
         where: { id: targetId, members: { some: { userId, role: AppRole.ADMIN } } },
         include: { company: true },
@@ -390,6 +392,8 @@ export class ImportsService {
       if (targetId && !target?.company) throw new ForbiddenException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
       const prior = await tx.importReceipt.findUnique({ where: { key } });
       if (prior) return prior.result as unknown as ApplyResponse;
+      if (target && expected !== this.previewKey(requestIdentity!, target.id, target.planRevision))
+        throw new ConflictException('План или файл изменился. Повторите предпросмотр.');
       const company = target?.company ?? await tx.company.create({
         data: { ownerUserId: userId, name: this.buildTimestampedName(COMPANY_IMPORT_PREFIX) },
       });
@@ -543,6 +547,7 @@ export class ImportsService {
         counts: { projects: projectIdByName.size, employees: employeeIdByName.size, assignments: createdAssignments },
         monthRange: parsed.monthRange, warnings: parsed.warnings,
       };
+      await record(tx, { workspaceId: workspace.id, userId }, 'import.company', null, { assignments: parsed.assignments.length });
       await tx.importReceipt.create({ data: { key, workspaceId: workspace.id, result: result as unknown as Prisma.InputJsonValue } });
       return result;
     }, { timeout: 120_000 });
@@ -737,13 +742,42 @@ export class ImportsService {
     return { sheets };
   }
 
-  async previewCompanyXlsx(_userId: string, fileBuffer: Buffer, requestedSheetName?: string): Promise<PreviewResponse> {
-    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-    return this.buildPreviewResponse(parsed);
+  private previewKey(identity: string, workspaceId: string, revision: number) {
+    return createHash('sha256')
+      .update(JSON.stringify([identity, workspaceId, revision]))
+      .digest('hex');
   }
 
-  async applyCompanyXlsx(userId: string, fileBuffer: Buffer, requestedSheetName?: string, targetId?: string): Promise<ApplyResponse> {
+  private identity(file: Buffer, sheet?: string) {
+    return createHash('sha256')
+      .update(file)
+      .update(JSON.stringify([sheet]))
+      .digest('hex');
+  }
+
+  async previewCompanyXlsx(workspaceId: string, fileBuffer: Buffer, requestedSheetName?: string) {
     const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-    return this.applyParsedCompanyImport(userId, parsed, targetId);
+    const ws = await this.prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
+    return {
+      ...this.buildPreviewResponse(parsed),
+      digest: this.previewKey(this.identity(fileBuffer, requestedSheetName), workspaceId, ws.planRevision),
+    };
+  }
+
+  async applyCompanyXlsx(
+    userId: string,
+    fileBuffer: Buffer,
+    requestedSheetName?: string,
+    targetId?: string,
+    digest?: string,
+  ): Promise<ApplyResponse> {
+    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
+    return this.applyParsedCompanyImport(
+      userId,
+      parsed,
+      targetId,
+      this.identity(fileBuffer, requestedSheetName),
+      digest,
+    );
   }
 }

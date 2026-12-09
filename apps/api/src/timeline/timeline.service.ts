@@ -50,7 +50,7 @@ export class TimelineService {
       }
 
       return {
-        id: project.id,
+        id: project.id, version: project.version,
         code: project.code,
         name: project.name,
         status: project.status,

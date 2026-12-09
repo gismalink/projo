@@ -471,7 +471,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         const destination = window.prompt(t.importDestination, '1')?.trim();
         if (destination !== '1' && destination !== '2') return;
         const result = await api.applyCompanyXlsxImport(file, state.token as string, selectedSheetName,
-          destination === '2' ? state.currentWorkspaceId : undefined);
+          destination === '2' ? state.currentWorkspaceId : undefined, preview.digest);
         await handleSwitchProjectSpace(result.workspace.id);
         applied = true;
       },

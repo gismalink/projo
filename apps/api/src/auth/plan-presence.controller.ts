@@ -18,6 +18,6 @@ export class PlanPresenceController {
   @Delete(':tabId')
   @HttpCode(204)
   leave(@Req() { user }: PlanRequest, @Param('tabId', ParseUUIDPipe) tabId: string) {
-    this.presence.leave(user.workspaceId, user.userId, tabId);
+    return this.presence.leave(user.workspaceId, user.userId, tabId);
   }
 }
