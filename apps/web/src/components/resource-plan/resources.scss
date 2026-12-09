@@ -1,5 +1,5 @@
-.resource-panel {
-  padding: 1rem;
+.resource-panel > [role='status']:empty {
+  display: none;
 }
 .resource-panel header,
 .resource-filters {
@@ -7,13 +7,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.65rem;
-  margin: 0.75rem 0;
 }
 .resource-panel header {
-  justify-content: flex-end;
+  justify-content: space-between;
 }
-.resource-panel header > label {
-  margin-right: auto;
+.resource-panel .year-switcher {
+  margin-left: auto;
 }
 .resource-panel h2,
 .resource-panel h3 {
@@ -34,8 +33,11 @@
 }
 .resource-scroll {
   overflow: auto;
-  margin: 1rem 0;
   max-height: 72vh;
+  border: 1px solid var(--ios-border);
+  border-radius: 14px;
+  background: var(--ios-surface-strong);
+  box-shadow: var(--ios-shadow-soft);
 }
 .resource-panel table {
   width: 100%;
@@ -45,21 +47,50 @@
 }
 .resource-panel th,
 .resource-panel td {
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid #8797a347;
-  text-align: right;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--ios-border);
+  font-size: 0.875rem;
+  text-align: center;
   white-space: nowrap;
 }
 .resource-panel th:first-child,
 .resource-panel td:first-child {
   text-align: left;
+  padding-inline: 0.75rem;
+}
+.resource-panel th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: min(10rem, 40vw);
+  max-width: min(15rem, 40vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.resource-panel tbody th:first-child {
+  background: #fff;
+}
+.resource-panel thead th:first-child {
+  z-index: 2;
 }
 .resource-panel thead th {
   position: sticky;
   top: 0;
-  background: #31475a;
-  color: white;
+  background: #f0f4fa;
+  color: var(--ios-text-secondary);
+  padding-block: 0.65rem;
   z-index: 1;
+}
+.resource-panel tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.resource-panel td button {
+  min-width: 4.25rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 999px;
+}
+.resource-panel td button:hover:not(:disabled) {
+  background: var(--ios-accent-pressed);
+  color: white;
 }
 .resource-group {
   background: #68869825;
@@ -69,11 +100,14 @@
 }
 .resource-panel input[type='checkbox'] {
   width: auto;
+  flex: none;
 }
 .resource-panel aside {
   padding: 0.8rem;
-  border: 1px solid #8997aa88;
-  margin: 0.75rem 0;
+  border: 1px solid var(--ios-border);
+  border-radius: 14px;
+  background: var(--ios-surface-strong);
+  overflow-wrap: anywhere;
 }
 .resource-panel [role='alert'] {
   color: #bf3e38;

@@ -2,8 +2,8 @@
 @use './responsive' as responsive;
 @use './variables' as vars;
 
-// Keep the full-size year scale when there is room for both side columns.
-.container:has(.timeline-layout) {
+// Keep both plan views and their header at the same width, including during lazy loading.
+.container:has(> .plan-header) {
   --employee-width: 12.5rem;
   --hours-width: 6.25rem;
   max-width: calc(1400px + var(--employee-width) + var(--hours-width));

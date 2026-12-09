@@ -17,7 +17,7 @@ type ResourcePanelProps = LoadFilterCatalog & {
 
 export function ResourcePanel(props: ResourcePanelProps) {
   return (
-    <section className="resource-panel">
+    <section className="card resource-panel">
       <YearPlan key={props.year} {...props} />
     </section>
   );
@@ -25,6 +25,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
 
 function YearPlan({ token, year, onYearChange, t, departments, roles }: ResourcePanelProps) {
   const path = '/resource-plan/' + year;
+  const fileInput = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState<ResourcePlan | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -96,9 +97,13 @@ function YearPlan({ token, year, onYearChange, t, departments, roles }: Resource
   const toolbar = (
     <header>
       {plan?.owner && (
-        <label>
-          Импорт XLSX{' '}
+        <>
+          <button type="button" className="tab" disabled={busy} onClick={() => fileInput.current?.click()}>
+            Импорт XLSX
+          </button>
           <input
+            ref={fileInput}
+            hidden
             type="file"
             accept=".xlsx"
             disabled={busy}
@@ -109,10 +114,10 @@ function YearPlan({ token, year, onYearChange, t, departments, roles }: Resource
               if (file) void run(async () => setPending({ file, preview: await upload(file) }));
             }}
           />
-        </label>
+        </>
       )}
       <YearSwitcher year={year} onChange={onYearChange} t={t} min={1900} max={2200}>
-        <button type="button" disabled={!plan || busy} onClick={() => void run(exportFile)}>
+        <button type="button" className="tab active" disabled={!plan || busy} onClick={() => void run(exportFile)}>
           Скачать XLSX
         </button>
       </YearSwitcher>
