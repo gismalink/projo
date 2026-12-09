@@ -641,6 +641,10 @@
   color: var(--ios-text);
 }
 
+.timeline-project-item:not(.selected) > .timeline-row {
+  padding-block: 0.125rem;
+}
+
 .timeline-meta-controls {
   grid-area: title;
   min-width: 0;
@@ -1737,6 +1741,15 @@ button.assignment-column-add {
   .timeline-meta-trailing,
   .timeline-project-title {
     margin-bottom: var(--period-space);
+  }
+
+  // The collapsed row has room for the hover control in its lower gutter.
+  .timeline-project-item:not(.selected) > .timeline-row {
+    .project-track,
+    .timeline-meta-trailing,
+    .timeline-project-title {
+      margin-bottom: 0;
+    }
   }
 
   .assignment-employee {
