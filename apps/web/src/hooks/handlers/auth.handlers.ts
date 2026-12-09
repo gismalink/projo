@@ -1,5 +1,6 @@
 import { FormEvent } from 'react';
-import { api, uploadResourcePlan, setApiSession, sessionIsCurrent } from '../../api/client';
+import { takeInvitation } from '../../invite-link';
+import { api, type LoginResponse, uploadResourcePlan, setApiSession, sessionIsCurrent } from '../../api/client';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast, runWithErrorToastVoid } from './handler-utils';
 
@@ -104,6 +105,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       state.setMyProjectSpaces(projects.myProjects);
       state.setSharedProjectSpaces(projects.sharedProjects);
       state.setActiveProjectSpaceId(projects.activeProjectId);
+      return projects;
     }
   }
 
@@ -122,6 +124,45 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       state.setCompanies(companiesResult.companies);
       state.setActiveCompanyId(companiesResult.activeCompanyId);
     }
+  }
+
+  async function acceptPendingInvitation(token: string) {
+    const code = takeInvitation();
+    if (code === null) return false;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      pushToast(errorText.ERR_AUTH_INVITATION_INVALID);
+      return false;
+    }
+    const result = await runWithErrorToast({
+      operation: () => api.acceptInviteLink(code, token),
+      fallbackMessage: t.uiInviteFailed,
+      errorText,
+      pushToast,
+    });
+    if (!result || !sessionIsCurrent(token)) return false;
+    applyAuthSession(result);
+    state.setActiveTab('timeline');
+    state.setIsProjectHomeOpen(false);
+    const projects = await loadMyProjects(result.accessToken);
+    if (!sessionIsCurrent(result.accessToken)) return true;
+    const project = projects?.sharedProjects.find(item => item.id === result.user.workspaceId);
+    const year = project?.previewYear ?? state.selectedYear;
+    state.setSelectedYear(year);
+    await runWithErrorToast({
+      operation: () => Promise.all([loadMyCompanies(result.accessToken), refreshData(result.accessToken, year)]),
+      fallbackMessage: t.uiLoadProjectsFailed,
+      errorText,
+      pushToast,
+    });
+    return true;
+  }
+
+  async function finishLogin(session: LoginResponse) {
+    applyAuthSession(session, { includeIdentity: true });
+    if (await acceptPendingInvitation(session.accessToken)) return;
+    if (!sessionIsCurrent(session.accessToken)) return;
+    state.setIsProjectHomeOpen(true);
+    await loadSession(session.accessToken);
   }
 
   async function handleLogin(event: FormEvent) {
@@ -146,10 +187,9 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     await runWithErrorToast({
       operation: async () => {
         const result = await api.login(normalizedEmail, trimmedPassword);
-        applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await loadSession(result.accessToken);
+        await finishLogin(result);
       },
       fallbackMessage: t.uiLoginFailed,
       errorText,
@@ -195,10 +235,9 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
           fullName: trimmedFullName,
           password: trimmedPassword,
         });
-        applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await loadSession(result.accessToken);
+        await finishLogin(result);
       },
       fallbackMessage: t.uiRegisterFailed,
       errorText,
@@ -709,8 +748,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       pushToast,
     });
     if (!session) return;
-    applyAuthSession(session, { includeIdentity: true });
-    await loadSession(session.accessToken);
+    await finishLogin(session);
   }
 
   function handleOauthLoginGoogle() {
@@ -727,6 +765,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     handleOauthLoginGoogle,
     handleOauthLoginYandex,
     bootstrapSsoSession,
+    acceptPendingInvitation,
     loadMyProjects,
     loadMyCompanies,
     handleCreateCompany,

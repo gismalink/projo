@@ -39,6 +39,7 @@ model Workspace {
   owner      User     @relation("WorkspaceOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   company    Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   members    WorkspaceMember[]
+  invitations WorkspaceInvitation[]
   activeUsers User[]  @relation("UserActiveWorkspace")
   employees  Employee[]
   projects   Project[]
@@ -69,6 +70,16 @@ model Company {
   updatedAt  DateTime    @updatedAt
 
   @@index([ownerUserId])
+}
+
+model WorkspaceInvitation {
+  digest      String    @id @db.Char(64)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  role        AppRole
+  expiresAt   DateTime
+
+  @@index([workspaceId, expiresAt])
 }
 
 model WorkspaceMember {

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { WorkspaceAccessService } from '../users/workspace-access.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AppRole } from '@prisma/client';
@@ -583,6 +584,52 @@ export class AuthService {
         isOwner: member.isOwner,
       })),
     };
+  }
+
+  async createInviteLink(userId: string, workspaceId: string, permission: 'viewer' | 'editor') {
+    const plan = await this.prisma.workspace.findFirst({
+      where: { id: workspaceId, ownerUserId: userId, NOT: { name: { startsWith: COMPANY_HOME_WORKSPACE_PREFIX } } },
+      select: { id: true },
+    });
+    if (!plan) throw new ForbiddenException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
+
+    const code = randomBytes(32).toString('base64url');
+    const digest = createHash('sha256').update(code).digest('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const role = permission === 'editor' ? AppRole.EDITOR : AppRole.VIEWER;
+    await this.prisma.$transaction([
+      this.prisma.workspaceInvitation.deleteMany({ where: { workspaceId, expiresAt: { lte: new Date() } } }),
+      this.prisma.workspaceInvitation.create({ data: { digest, workspaceId, role, expiresAt } }),
+    ]);
+    return { code, expiresAt };
+  }
+
+  async acceptInviteLink(userId: string, code: string): Promise<LoginResponse> {
+    const digest = createHash('sha256').update(code).digest('hex');
+    const workspaceId = await this.prisma.$transaction(async tx => {
+      const invite = await tx.workspaceInvitation.findUnique({
+        where: { digest },
+        include: { workspace: { select: { ownerUserId: true } } },
+      });
+      if (!invite || invite.expiresAt <= new Date()) throw new NotFoundException(ErrorCode.AUTH_INVITATION_INVALID);
+      if (invite.workspace.ownerUserId === userId) throw new ForbiddenException(ErrorCode.AUTH_INVITATION_OWNER);
+
+      // Only one transaction can delete the invitation. A failed membership change rolls it back.
+      const claimed = await tx.workspaceInvitation.deleteMany({ where: { digest, expiresAt: { gt: new Date() } } });
+      if (!claimed.count) throw new NotFoundException(ErrorCode.AUTH_INVITATION_INVALID);
+
+      const { workspaceId, role } = invite;
+      await tx.workspaceMember.createMany({ data: [{ workspaceId, userId, role }], skipDuplicates: true });
+      if (role === AppRole.EDITOR) {
+        await tx.workspaceMember.updateMany({
+          where: { workspaceId, userId, role: AppRole.VIEWER },
+          data: { role: AppRole.EDITOR },
+        });
+      }
+      await tx.user.update({ where: { id: userId }, data: { activeWorkspaceId: workspaceId } });
+      return workspaceId;
+    });
+    return this.bindSession(userId, workspaceId);
   }
 
   async inviteProjectMember(

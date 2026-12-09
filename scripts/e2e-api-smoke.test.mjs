@@ -1065,6 +1065,54 @@ smokeTest('API e2e smoke: assignment load profile flat-curve-flat transition rec
   }
 });
 
+smokeTest('API e2e smoke: one-time plan invitations for new accounts', 'extended', async (t) => {
+  if (authMode === 'sso' || accessTokenOverride) {
+    t.skip('Requires local registration.');
+    return;
+  }
+  const headers = await getAuthHeaders(t, { json: true });
+  if (!headers) return;
+  const seed = Date.now();
+  const post = (path, headers, body) => request(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const auth = token => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+  const plan = await post('/auth/projects', headers, { name: `Invite test ${seed}` });
+  assert.equal(plan.response.status, 201);
+  const workspaceId = plan.payload.user.workspaceId;
+  const owner = auth(plan.payload.accessToken);
+  const path = `/auth/projects/${workspaceId}`;
+  const create = async permission => {
+    const link = await post(`${path}/invite-links`, owner, { permission });
+    assert.equal(link.response.status, 201);
+    return link.payload.code;
+  };
+  const accept = (headers, code) => post('/auth/invite-links/accept', headers, { code });
+  try {
+    assert.equal((await post(`${path}/invite-links`, owner, { permission: 'admin' })).response.status, 400);
+    const code = await create('viewer');
+    assert.equal((await accept(owner, code)).response.status, 403);
+    const guests = await Promise.all([1, 2].map(async n => {
+      const account = await post('/auth/register', { 'Content-Type': 'application/json' }, {
+        email: `guest-${seed}-${n}@projo.local`, fullName: `Guest ${n}`, password: `Guest!${seed}`,
+      });
+      assert.equal(account.response.status, 201);
+      return auth(account.payload.accessToken);
+    }));
+    const attempts = await Promise.all(guests.map(guest => accept(guest, code)));
+    assert.deepEqual(attempts.map(a => a.response.status).sort(), [201, 404]);
+    const winner = attempts.find(a => a.response.status === 201).payload;
+    assert.equal(winner.user.workspaceId, workspaceId);
+    assert.equal(winner.user.workspaceRole, 'VIEWER');
+    const viewer = auth(winner.accessToken);
+    assert.equal((await post(`${path}/invite-links`, viewer, { permission: 'editor' })).response.status, 403);
+    const upgrade = await accept(viewer, await create('editor'));
+    assert.equal(upgrade.payload.user.workspaceRole, 'EDITOR');
+    const existing = await accept(auth(upgrade.payload.accessToken), await create('viewer'));
+    assert.equal(existing.payload.user.workspaceRole, 'EDITOR');
+  } finally {
+    await request(path, { method: 'DELETE', headers: owner });
+  }
+});
+
 smokeTest('API e2e smoke: auth project member role update and removal', 'extended', async (t) => {
   if (authMode === 'sso' || accessTokenOverride) {
     t.skip('This scenario relies on local auth (register + invite).');

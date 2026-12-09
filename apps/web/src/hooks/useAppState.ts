@@ -66,6 +66,7 @@ export function useAppState() {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [activeCompanyId, setActiveCompanyId] = useState<string>('');
 
+  const [isProjectHomeOpen, setIsProjectHomeOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => resolveInitialActiveTab());
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -171,6 +172,7 @@ export function useAppState() {
     activeProjectSpaceId,
     companies,
     activeCompanyId,
+    isProjectHomeOpen,
     activeTab,
     selectedYear,
     toasts,
@@ -255,6 +257,7 @@ export function useAppState() {
     setActiveProjectSpaceId,
     setCompanies,
     setActiveCompanyId,
+    setIsProjectHomeOpen,
     setActiveTab,
     setSelectedYear,
     setToasts,

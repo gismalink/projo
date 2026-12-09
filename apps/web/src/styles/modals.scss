@@ -243,6 +243,12 @@
   }
 }
 
+.project-settings-inline-name input[readonly] {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
 .project-settings-inline-invite {
   grid-template-columns: minmax(0, 1fr) minmax(180px, 220px) auto;
 

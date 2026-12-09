@@ -1,7 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './pages/App';
+import { captureInvitation } from './invite-link';
 import './styles/index.scss';
+
+captureInvitation();
 
 const buildVersion = import.meta.env.VITE_BUILD_VERSION;
 async function checkRelease() {

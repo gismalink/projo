@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { ErrorCode } from '../common/error-codes';
+import { AcceptInvitationDto } from './dto/accept-invitation.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { CreateProjectSpaceDto } from './dto/create-project-space.dto';
@@ -164,6 +165,22 @@ export class AuthController {
   @Get('projects/:projectId/members')
   getProjectMembers(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string) {
     return this.authService.getProjectMembers(req.user.userId, projectId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('projects/:projectId/invite-links')
+  createInviteLink(
+    @Req() req: AuthenticatedRequest,
+    @Param('projectId') projectId: string,
+    @Body() dto: UpdateProjectMemberPermissionDto,
+  ) {
+    return this.authService.createInviteLink(req.user.userId, projectId, dto.permission);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('invite-links/accept')
+  acceptInviteLink(@Req() req: AuthenticatedRequest, @Body() dto: AcceptInvitationDto) {
+    return this.authService.acceptInviteLink(req.user.userId, dto.code);
   }
 
   @UseGuards(JwtAuthGuard)

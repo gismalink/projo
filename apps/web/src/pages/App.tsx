@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { AdminOverviewResponse, api, GradeItem, ProjectMemberItem } from '../api/client';
+import { captureInvitation, hasInvitation } from '../invite-link';
 import { ToastStack } from '../components/ToastStack';
 import { AccountModal } from '../components/modals/AccountModal';
 import { AuthGate } from '../components/modals/AuthGate';
@@ -32,7 +33,7 @@ export function App() {
   const [lang, setLang] = useState<Lang>('ru');
   const [grades, setGrades] = useState<GradeItem[]>([]);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
-  const [isProjectHomeOpen, setIsProjectHomeOpen] = useState(false);
+  const [invited, setInvited] = useState(hasInvitation);
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [projectSettingsProjectId, setProjectSettingsProjectId] = useState('');
   const [projectSettingsNameDraft, setProjectSettingsNameDraft] = useState('');
@@ -65,12 +66,29 @@ export function App() {
     errorText: ERROR_TEXT[lang],
   });
 
-  const previousTokenRef = useRef<string | null>(null);
+  const { isProjectHomeOpen, setIsProjectHomeOpen } = app;
+  const bootstrapping = useRef(false);
   const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: string } | null>(null);
 
   useEffect(() => {
-    if (app.token) return;
-    void app.bootstrapSsoSession();
+    if (app.token || bootstrapping.current) return;
+    bootstrapping.current = true;
+    void app.bootstrapSsoSession().finally(() => { bootstrapping.current = false; });
+  }, [app.token]);
+
+  useEffect(() => {
+    const onInvite = () => {
+      captureInvitation();
+      if (!hasInvitation()) return;
+      if (app.token) {
+        setIsProjectSettingsOpen(false);
+        void app.acceptPendingInvitation(app.token);
+      } else {
+        setInvited(true);
+      }
+    };
+    window.addEventListener('hashchange', onInvite);
+    return () => window.removeEventListener('hashchange', onInvite);
   }, [app.token]);
 
   useEffect(() => {
@@ -107,19 +125,9 @@ export function App() {
       setIsCompanyModalOpen(false);
       setProjectSettingsProjectId('');
       setProjectSettingsNameDraft('');
-      previousTokenRef.current = null;
-      return;
+    } else {
+      setInvited(false);
     }
-
-    // `token` changes not only on login/logout but also on company/project switching
-    // (because the API returns a new access token with updated workspace context).
-    // We only want to auto-open the project list on the first login (null -> token).
-    // Otherwise company tabs would unexpectedly jump back to the project list.
-    if (!previousTokenRef.current) {
-      setIsProjectHomeOpen(true);
-    }
-
-    previousTokenRef.current = app.token;
   }, [app.token]);
 
   const currentCompany = app.companies.find((item) => item.id === app.activeCompanyId) || null;
@@ -513,6 +521,7 @@ export function App() {
       {!app.token ? (
         <AuthGate
           isOpen={!app.token}
+          invited={invited}
           t={t}
           authMode={authMode}
           setAuthMode={setAuthMode}
@@ -586,6 +595,8 @@ export function App() {
 
           <ProjectSettingsModal
             isOpen={isProjectSettingsOpen}
+            projectId={editingProjectId}
+            token={app.token}
             t={t}
             isOwner={isOwner}
             canInviteParticipants={canInviteParticipants}

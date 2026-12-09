@@ -718,6 +718,16 @@ export const api = {
     }, token),
   getProjectMembers: (projectId: string, token: string) =>
     request<ProjectMembersResponse>(`/auth/projects/${projectId}/members`, {}, token),
+  createInviteLink: (projectId: string, permission: ProjectPermission, token: string) =>
+    request<{ code: string; expiresAt: string }>(`/auth/projects/${projectId}/invite-links`, {
+      method: 'POST',
+      body: JSON.stringify({ permission }),
+    }, token),
+  acceptInviteLink: (code: string, token: string) =>
+    request<LoginResponse>('/auth/invite-links/accept', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }, token),
   inviteProjectMember: (projectId: string, email: string, permission: ProjectPermission, token: string) =>
     request<ProjectMembersResponse>(`/auth/projects/${projectId}/invite`, {
       method: 'POST',

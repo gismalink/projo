@@ -1,9 +1,12 @@
-import { FormEvent } from 'react';
-import { ProjectMemberItem } from '../../api/client';
+import { FormEvent, useState } from 'react';
+import { invitationUrl } from '../../invite-link';
+import { api, ProjectMemberItem, ProjectPermission } from '../../api/client';
 import { Icon } from '../Icon';
 
 type ProjectSettingsModalProps = {
   isOpen: boolean;
+  projectId: string;
+  token: string;
   t: Record<string, string>;
   isOwner: boolean;
   canInviteParticipants: boolean;
@@ -25,6 +28,67 @@ type ProjectSettingsModalProps = {
   onInviteSubmit: (event: FormEvent) => Promise<void>;
   onDeleteProjectSubmit: (event: FormEvent) => Promise<void>;
 };
+
+function InviteLinkForm({ projectId, token, t }: Pick<ProjectSettingsModalProps, 'projectId' | 'token' | 't'>) {
+  const [permission, setPermission] = useState<ProjectPermission>('viewer');
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+
+  async function create() {
+    setBusy(true);
+    setStatus('');
+    try {
+      const result = await api.createInviteLink(projectId, permission, token);
+      setLink(invitationUrl(result.code));
+    } catch {
+      setStatus(t.uiInviteFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus(t.inviteLinkCopied);
+    } catch {
+      setStatus(t.inviteLinkManual);
+    }
+  }
+
+  return (
+    <section className="project-settings-form">
+      <strong>{t.inviteLink}</strong>
+      <small className="muted">{t.inviteLinkHint}</small>
+      <div className="project-settings-inline project-settings-inline-name">
+        <select
+          aria-label={t.inviteLink}
+          value={permission}
+          disabled={busy}
+          onChange={event => {
+            setPermission(event.target.value as ProjectPermission);
+            setLink('');
+            setStatus('');
+          }}
+        >
+          <option value="viewer">{t.permissionViewer}</option>
+          <option value="editor">{t.permissionEditor}</option>
+        </select>
+        <button type="button" disabled={busy} onClick={create}>
+          {link ? t.anotherInviteLink : t.createInviteLink}
+        </button>
+      </div>
+      {link && (
+        <div className="project-settings-inline project-settings-inline-name">
+          <input readOnly aria-label={t.inviteLink} value={link} onFocus={event => event.currentTarget.select()} />
+          <button type="button" onClick={copy}>{t.copyInviteLink}</button>
+        </div>
+      )}
+      <small role="status">{status}</small>
+    </section>
+  );
+}
 
 export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
   const {
@@ -133,6 +197,7 @@ export function ProjectSettingsModal(props: ProjectSettingsModalProps) {
 
           {canInviteParticipants ? (
             <>
+              <InviteLinkForm key={props.projectId} projectId={props.projectId} token={props.token} t={t} />
               <form onSubmit={onInviteSubmit} className="project-settings-form" style={{ padding: 0 }}>
                 <label>
                   <span className="field-label required">{t.inviteByEmail}</span>
