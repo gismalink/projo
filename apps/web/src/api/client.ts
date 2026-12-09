@@ -626,7 +626,18 @@ export async function requestFormData<T>(path: string, formData: FormData, token
   return (await response.json()) as T;
 }
 
+export type PlanVisitor = { userId: string; fullName: string; canEdit: boolean };
+
 export const api = {
+  visitPlan: (tabId: string, token: string) =>
+    request<PlanVisitor[]>('/presence/' + tabId, { method: 'POST' }, token),
+  // The old session's requests may already be cancelled when switching plans.
+  leavePlan: (tabId: string, token: string) =>
+    fetch(API_URL + '/presence/' + tabId, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + token },
+      keepalive: true,
+    }),
   login: (email: string, password: string) =>
     request<LoginResponse>('/auth/login', {
       method: 'POST',

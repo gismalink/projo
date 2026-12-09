@@ -6,6 +6,8 @@ import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
+import { PlanPresenceController } from './plan-presence.controller';
+import { PlanPresenceService } from './plan-presence.service';
 import { SsoController } from './sso.controller';
 import { resolveJwtConfig } from './jwt.config';
 
@@ -18,8 +20,8 @@ import { resolveJwtConfig } from './jwt.config';
       useFactory: (configService: ConfigService) => resolveJwtConfig(configService),
     }),
   ],
-  controllers: [AuthController, SsoController],
-  providers: [AuthService, JwtStrategy],
+  controllers: [AuthController, SsoController, PlanPresenceController],
+  providers: [AuthService, JwtStrategy, PlanPresenceService],
   exports: [AuthService],
 })
 export class AuthModule {}

@@ -4,6 +4,7 @@ type IconName =
   | 'plus'
   | 'refresh'
   | 'edit'
+  | 'eye'
   | 'calendar'
   | 'user-plus'
   | 'arrow-up'
@@ -78,6 +79,13 @@ export function Icon({ name, size = 16, className }: IconProps) {
           <path {...common} d="M4 17v-5h5" />
           <path {...common} d="M6.8 9.2A7 7 0 0 1 18.5 7" />
           <path {...common} d="M17.2 14.8A7 7 0 0 1 5.5 17" />
+        </>
+      ) : null}
+
+      {name === 'eye' ? (
+        <>
+          <path {...common} d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+          <circle {...common} cx="12" cy="12" r="3" />
         </>
       ) : null}
 

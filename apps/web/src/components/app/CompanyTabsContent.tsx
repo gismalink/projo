@@ -13,6 +13,7 @@ import { ProjectModal } from '../modals/ProjectModal';
 import { InstructionTab } from '../InstructionTab';
 import { PersonnelTab } from '../personnel/PersonnelTab';
 import { RolesTab } from '../roles/RolesTab';
+import { PlanPresence } from './PlanPresence';
 import { TimelineTab } from '../timeline/TimelineTab';
 
 const ResourcePanel = lazy(async () => ({
@@ -246,6 +247,7 @@ export function CompanyTabsContent({
             if(resources && app.token)void app.refreshData(app.token,app.selectedYear).catch(e=>app.pushToast(e.message));
           }}>Таймлайн</button>
           <button type="button" className={resources ? 'tab active' : 'tab'} aria-pressed={resources} onClick={()=>setResources(true)}>Ресурсный план</button>
+          <PlanPresence key={app.currentWorkspaceId} token={app.token} t={t} />
         </nav>
       )}
       {app.activeTab === 'timeline' && resources && app.token && (

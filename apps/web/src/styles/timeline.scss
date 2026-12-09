@@ -7,6 +7,45 @@
   flex-wrap: wrap;
   gap: 0.45rem;
   margin: 0.75rem 0;
+  align-items: center;
+}
+
+.plan-presence {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 0 auto;
+  padding: 2px 4px 3px 0;
+  list-style: none;
+
+  li {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 33px;
+    height: 33px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: default;
+  }
+}
+
+.plan-presence-role {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  color: #263648;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ios-border);
+  pointer-events: none;
 }
 
 // Keep the full-size year scale when there is room for both side columns.
