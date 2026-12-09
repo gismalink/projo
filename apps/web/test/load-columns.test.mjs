@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAssignmentLoadPercentResolver } from '@projo/shared';
-import { changeColumn, loadColumns } from '../src/components/timeline/load-columns.ts';
+import {
+  changeColumn,
+  draggedPercent,
+  loadColumns,
+  newColumnValue,
+} from '../src/components/timeline/load-columns.ts';
 
 const source = {
   assignmentStartDate: '2027-12-29',
@@ -54,4 +59,42 @@ test('single-day assignments use a flat percentage without duplicate timestamps'
   const one = { assignmentStartDate: '2028-02-29', assignmentEndDate: '2028-02-29', allocationPercent: 0 };
   const [column] = loadColumns(one, 2028, 30);
   assert.deepEqual(changeColumn(one, column, 100), { loadProfile: { mode: 'flat' }, allocationPercent: 100 });
+});
+
+test('drag snaps to 5% or 1%, preserves clicks and clamps at both ends', () => {
+  assert.equal(draggedPercent(40, 12, false), 50);
+  assert.equal(draggedPercent(40, 12, true), 52);
+  assert.equal(draggedPercent(40, -8, false), 30);
+  assert.equal(draggedPercent(40, -8, true), 32);
+  assert.equal(draggedPercent(33.33, 0, false), 33.33);
+  assert.equal(draggedPercent(99, 20, false), 100);
+  assert.equal(draggedPercent(2, -10, true), 0);
+});
+
+test('adding a column prefers the immediate left neighbor, then right, then 100', () => {
+  const columns = [0, 25, 0, 75, 0, 0].map((value) => ({ value }));
+  assert.equal(newColumnValue(columns, 0), 25);
+  assert.equal(newColumnValue(columns, 2), 25);
+  assert.equal(newColumnValue(columns, 4), 75);
+  assert.equal(newColumnValue(columns, 5), 100);
+});
+
+test('empty periods can be added across a gap and removed again without changing other days', () => {
+  const one = { assignmentStartDate: '2028-03-15', assignmentEndDate: '2028-03-15', allocationPercent: 60 };
+  const periods = (item) => loadColumns(item, 2028, 30, '2028-01-05', '2028-05-10');
+  const columns = periods(one);
+  assert.deepEqual(
+    columns.map((c) => c.value),
+    [0, 0, 60, 0, 0],
+  );
+  for (const index of [0, 4]) {
+    const added = { ...one, ...changeColumn(one, columns[index], 100) };
+    const resolve = createAssignmentLoadPercentResolver(added);
+    assert.equal(resolve(new Date('2028-03-15')), 60);
+    assert.equal(resolve(new Date(index === 0 ? '2028-03-14' : '2028-03-16')), 0);
+    assert.equal(periods(added)[index].value, 100);
+    const removed = { ...added, ...changeColumn(added, periods(added)[index], 0) };
+    assert.equal(periods(removed)[index].value, 0);
+    assert.equal(createAssignmentLoadPercentResolver(removed)(new Date('2028-03-15')), 60);
+  }
 });

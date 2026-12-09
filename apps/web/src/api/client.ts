@@ -381,7 +381,11 @@ export type CreateAssignmentPayload = {
 };
 
 export type AssignmentLoadChange =
-  | { loadProfile: { mode: 'curve'; points: Array<{ date: string; value: number }> } }
+  | {
+      loadProfile: { mode: 'curve'; points: Array<{ date: string; value: number }> };
+      assignmentStartDate?: string;
+      assignmentEndDate?: string;
+    }
   | { loadProfile: { mode: 'flat' }; allocationPercent: number };
 
 export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload>;

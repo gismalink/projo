@@ -1,4 +1,4 @@
-import { createAssignmentLoadPercentResolver } from '@projo/shared';
+import { clampPercent, createAssignmentLoadPercentResolver } from '@projo/shared';
 import type { AssignmentItem, AssignmentLoadChange } from '../../api/client';
 
 const dayMs = 86_400_000;
@@ -10,9 +10,27 @@ type LoadSource = Pick<
 
 export type LoadColumn = { start: number; end: number; value: number };
 
-export function loadColumns(source: LoadSource, year: number, step: 7 | 30) {
-  const first = Math.max(day(source.assignmentStartDate), Date.UTC(year, 0, 1));
-  const last = Math.min(day(source.assignmentEndDate), Date.UTC(year, 11, 31));
+export function draggedPercent(value: number, offsetY: number, fine: boolean) {
+  const step = fine ? 1 : 5;
+  if (Math.abs(offsetY) < step / 2) return value;
+  return clampPercent(Math.round((value + offsetY) / step) * step);
+}
+
+export function newColumnValue(columns: LoadColumn[], index: number) {
+  return columns[index - 1]?.value || columns[index + 1]?.value || 100;
+}
+
+export function loadColumns(
+  source: LoadSource,
+  year: number,
+  step: 7 | 30,
+  projectStart = source.assignmentStartDate,
+  projectEnd = source.assignmentEndDate,
+) {
+  const assignedFrom = day(source.assignmentStartDate);
+  const assignedTo = day(source.assignmentEndDate);
+  const first = Math.max(Math.min(day(projectStart), assignedFrom), Date.UTC(year, 0, 1));
+  const last = Math.min(Math.max(day(projectEnd), assignedTo), Date.UTC(year, 11, 31));
   const resolve = createAssignmentLoadPercentResolver(source);
   const columns: LoadColumn[] = [];
   for (let start = first; start <= last; ) {
@@ -20,9 +38,15 @@ export function loadColumns(source: LoadSource, year: number, step: 7 | 30) {
     const next =
       step === 30 ? Date.UTC(year, date.getUTCMonth() + 1, 1) : start + (8 - (date.getUTCDay() || 7)) * dayMs;
     const end = Math.min(last, next - dayMs);
-    let sum = 0;
-    for (let time = start; time <= end; time += dayMs) sum += resolve(new Date(time));
-    columns.push({ start, end, value: Number((sum / (1 + (end - start) / dayMs)).toFixed(2)) });
+    const from = Math.max(start, assignedFrom);
+    const to = Math.min(end, assignedTo);
+    if (from > to) {
+      columns.push({ start, end, value: 0 });
+    } else {
+      let sum = 0;
+      for (let time = from; time <= to; time += dayMs) sum += resolve(new Date(time));
+      columns.push({ start: from, end: to, value: Number((sum / (1 + (to - from) / dayMs)).toFixed(2)) });
+    }
     start = next;
   }
   return columns;
@@ -35,7 +59,9 @@ export function changeColumn(
 ): AssignmentLoadChange {
   const first = day(source.assignmentStartDate);
   const last = day(source.assignmentEndDate);
-  if (first === last) return { loadProfile: { mode: 'flat' }, allocationPercent: value };
+  const nextFirst = Math.min(first, start);
+  const nextLast = Math.max(last, end);
+  if (nextFirst === nextLast) return { loadProfile: { mode: 'flat' }, allocationPercent: value };
 
   const resolve = createAssignmentLoadPercentResolver(source);
   const values = new Map<number, number>();
@@ -46,6 +72,15 @@ export function changeColumn(
   // Pin both sides of each step so interpolation cannot alter neighboring days.
   for (const time of [first, start - dayMs, end + dayMs, last]) {
     if (time >= first && time <= last && !values.has(time)) values.set(time, resolve(new Date(time)));
+  }
+  // Extending an assignment must not interpolate across unassigned periods.
+  if (end + dayMs < first) {
+    values.set(end + dayMs, 0);
+    values.set(first - dayMs, 0);
+  }
+  if (start - dayMs > last) {
+    values.set(last + dayMs, 0);
+    values.set(start - dayMs, 0);
   }
   values.set(start, value);
   values.set(end, value);
@@ -60,5 +95,9 @@ export function changeColumn(
             : new Date(time).toISOString(),
       value,
     }));
-  return { loadProfile: { mode: 'curve', points } };
+  return {
+    loadProfile: { mode: 'curve', points },
+    ...(nextFirst < first && { assignmentStartDate: new Date(nextFirst).toISOString() }),
+    ...(nextLast > last && { assignmentEndDate: new Date(nextLast).toISOString() }),
+  };
 }

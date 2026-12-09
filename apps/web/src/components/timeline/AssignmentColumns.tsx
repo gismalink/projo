@@ -1,11 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import { clampPercent } from '@projo/shared';
 import type { AssignmentItem, AssignmentLoadChange } from '../../api/client';
-import { changeColumn, loadColumns, type LoadColumn } from './load-columns';
+import { changeColumn, draggedPercent, loadColumns, newColumnValue, type LoadColumn } from './load-columns';
 import { yearRangeStyle } from './year-range';
 
 type Props = {
   source: AssignmentItem;
+  projectStart: string;
+  projectEnd: string;
   year: number;
   step: 7 | 30;
   color: string;
@@ -14,19 +16,27 @@ type Props = {
   save: (change: AssignmentLoadChange) => Promise<boolean>;
 };
 
-function draggedPercent(value: number, startY: number, currentY: number) {
-  const delta = Math.round(startY - currentY);
-  return delta ? clampPercent(Math.round(value + delta)) : value;
-}
-
-export function AssignmentColumns({ source, year, step, color, editable, formatDate, save }: Props) {
-  const columns = useMemo(() => loadColumns(source, year, step), [source, year, step]);
+export function AssignmentColumns({
+  source,
+  projectStart,
+  projectEnd,
+  year,
+  step,
+  color,
+  editable,
+  formatDate,
+  save,
+}: Props) {
+  const columns = useMemo(
+    () => loadColumns(source, year, step, projectStart, projectEnd),
+    [source, year, step, projectStart, projectEnd],
+  );
   const drag = useRef<{ id: number; y: number; start: number } | null>(null);
   const [preview, setPreview] = useState<{ start: number; value: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function commit(column: LoadColumn, value: number) {
-    if (saving || value === column.value) {
+    if (!editable || saving || value === column.value) {
       setPreview(null);
       return;
     }
@@ -41,17 +51,37 @@ export function AssignmentColumns({ source, year, step, color, editable, formatD
   }
 
   return (
-    <div className="assignment-columns" style={{ color }}>
-      {columns.map((column) => {
+    <div className="assignment-columns" data-step={step} style={{ color }}>
+      {columns.map((column, index) => {
         const { start, end } = column;
         const value = preview?.start === start ? preview.value : column.value;
         const range = formatDate(new Date(start)) + (end !== start ? ' – ' + formatDate(new Date(end)) : '');
-        const label = range + ' · ' + value + '%';
+        const style = yearRangeStyle(year, new Date(start).toISOString(), new Date(end).toISOString());
+        if (!column.value && preview?.start !== start) {
+          if (!editable) return null;
+          const initial = newColumnValue(columns, index);
+          const label = '+ ' + range + ' · ' + initial + '%';
+          return (
+            <button
+              type="button"
+              key={start}
+              className="assignment-column-add"
+              style={style}
+              aria-label={label}
+              data-tooltip={label}
+              disabled={saving}
+              onClick={() => void commit(column, initial)}
+            >
+              <span aria-hidden>+</span>
+            </button>
+          );
+        }
         return (
           <div
             key={start}
             className="assignment-column"
-            style={yearRangeStyle(year, new Date(start).toISOString(), new Date(end).toISOString())}
+            style={style}
+            data-active={preview?.start === start}
             role="slider"
             aria-orientation="vertical"
             aria-label={range}
@@ -59,7 +89,7 @@ export function AssignmentColumns({ source, year, step, color, editable, formatD
             aria-valuetext={value + '%'}
             aria-disabled={!editable || saving}
             tabIndex={editable ? 0 : -1}
-            data-tooltip={preview ? undefined : label}
+            data-tooltip={preview ? undefined : range + ' · ' + value + '%'}
             onPointerDown={(event) => {
               if (!editable || saving || drag.current || event.button !== 0) return;
               event.preventDefault();
@@ -70,13 +100,19 @@ export function AssignmentColumns({ source, year, step, color, editable, formatD
             onPointerMove={(event) => {
               const active = drag.current;
               if (!active || active.id !== event.pointerId || active.start !== start) return;
-              setPreview({ start, value: draggedPercent(column.value, active.y, event.clientY) });
+              setPreview({
+                start,
+                value: draggedPercent(column.value, active.y - event.clientY, event.metaKey || event.ctrlKey),
+              });
             }}
             onPointerUp={(event) => {
               const active = drag.current;
               if (!active || active.id !== event.pointerId || active.start !== start) return;
               drag.current = null;
-              void commit(column, draggedPercent(column.value, active.y, event.clientY));
+              void commit(
+                column,
+                draggedPercent(column.value, active.y - event.clientY, event.metaKey || event.ctrlKey),
+              );
             }}
             onLostPointerCapture={(event) => {
               if (drag.current?.id === event.pointerId) {
@@ -101,7 +137,18 @@ export function AssignmentColumns({ source, year, step, color, editable, formatD
             }}
           >
             <span className="assignment-column-fill" style={{ height: value + '%' }} />
-            {preview?.start === start && <span className="assignment-column-value">{value}%</span>}
+            <span
+              className="assignment-column-value"
+              style={{ '--load': value + '%' } as CSSProperties}
+              aria-hidden
+            >
+              <svg className="assignment-curve-value-indicator" viewBox="-12 -12 24 24">
+                <circle r="11" />
+                <text textAnchor="middle" dominantBaseline="middle">
+                  {Math.round(value)}
+                </text>
+              </svg>
+            </span>
           </div>
         );
       })}

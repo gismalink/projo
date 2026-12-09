@@ -1203,8 +1203,8 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 }
 
 .assignment-track.column-track {
-  height: 52px;
-  margin: 0.25rem 0;
+  container-type: inline-size;
+  margin-top: 21px;
   background: rgba(120, 120, 128, 0.05);
   box-shadow: inset 0 -1px var(--ios-border);
 
@@ -1213,16 +1213,68 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
   }
 }
 
-.assignment-columns {
+.assignment-columns,
+.assignment-bar {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  height: 24px;
+  transform: translateY(-50%);
   z-index: 3;
 }
 
-.assignment-column {
+.assignment-columns {
+  left: 0;
+  right: 0;
+  --indicator-size: 24px;
+}
+
+.assignment-columns[data-step="7"] {
+  --indicator-size: clamp(16px, 1.9cqw, 24px);
+}
+
+.assignment-column,
+button.assignment-column-add {
   position: absolute;
   top: 0;
   bottom: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+button.assignment-column-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ios-accent);
+  cursor: pointer;
+
+  span {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--ios-accent);
+    color: #fff;
+    font: 600 15px/1 sans-serif;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &:enabled:is(:hover, :focus-visible) {
+    background: rgba(10, 132, 255, 0.14);
+    box-shadow: inset 0 0 0 1px var(--ios-accent);
+    z-index: 2;
+
+    span { opacity: 1; }
+  }
+}
+
+.assignment-column {
   cursor: ns-resize;
   touch-action: none;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1251,27 +1303,59 @@ body.tooltip-portal-enabled .timeline-inline-tooltip {
 
 .assignment-column-value {
   position: absolute;
-  bottom: calc(100% + 3px);
   left: 50%;
+  bottom: var(--lane, var(--load));
+  width: var(--indicator-size);
+  height: var(--indicator-size);
   transform: translateX(-50%);
-  z-index: 1;
-  background: var(--ios-text);
-  color: #fff;
-  border-radius: 6px;
-  padding: 3px 6px;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+
+  svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.assignment-column:is(:hover, :focus-visible, [data-active="true"]) {
+  z-index: 3;
+
+  .assignment-column-value svg {
+    transform: scale(1.12);
+  }
+
+  circle { stroke: var(--ios-accent); }
+}
+
+// Keep weekly values legible when the timeline is narrower than 53 circles.
+@container (width < 840px) {
+  .assignment-columns[data-step="7"] {
+    .assignment-column::before {
+      content: '';
+      position: absolute;
+      inset: -20px 0 0;
+    }
+
+    .assignment-column-value { pointer-events: none; }
+    .assignment-column:not([data-active="true"]) { --lane: 100%; }
+    .assignment-column:nth-child(even):not([data-active="true"]) { --lane: 38%; }
+  }
+}
+
+@container (width < 420px) {
+  .assignment-columns[data-step="7"] {
+    --indicator-size: 13px;
+
+    .assignment-column:nth-child(3n+1):not([data-active="true"]) { --lane: 125%; }
+    .assignment-column:nth-child(3n+2):not([data-active="true"]) { --lane: 75%; }
+    .assignment-column:nth-child(3n):not([data-active="true"]) { --lane: 25%; }
+  }
 }
 
 .assignment-bar {
-  position: absolute;
-  top: 50%;
-  height: 24px;
-  transform: translateY(-50%);
   border-radius: 0;
   background: transparent;
-  z-index: 3;
 }
 
 .assignment-curve {
