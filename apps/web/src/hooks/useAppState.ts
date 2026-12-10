@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import type { PlanPosition } from '../view-memory';
 import {
   AssignmentItem,
   CalendarDayItem,
@@ -36,21 +37,6 @@ const getShouldUseDefaultLoginCredentials = () => {
 
 const SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS = getShouldUseDefaultLoginCredentials();
 
-const ACTIVE_TAB_STORAGE_KEY = 'projo.activeTab';
-
-const resolveInitialActiveTab = (): ActiveTab => {
-  if (typeof window === 'undefined') return 'timeline';
-  try {
-    const raw = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-    if (raw === 'timeline' || raw === 'personnel' || raw === 'roles' || raw === 'instruction' || raw === 'admin') {
-      return raw;
-    }
-  } catch {
-    // ignore storage failures
-  }
-  return 'timeline';
-};
-
 export function useAppState() {
   const [email, setEmail] = useState(SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS ? WEB_DEFAULT_LOGIN_EMAIL : '');
   const [password, setPassword] = useState(SHOULD_USE_DEFAULT_LOGIN_CREDENTIALS ? WEB_DEFAULT_LOGIN_PASSWORD : '');
@@ -66,18 +52,14 @@ export function useAppState() {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [activeCompanyId, setActiveCompanyId] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => resolveInitialActiveTab());
+  const [isProjectHomeOpen, setIsProjectHomeOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('timeline');
+  const [resources, setResources] = useState(false);
+  const [restoringView, setRestoringView] = useState(false);
+  const planPosition = useRef<PlanPosition>({});
+  const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: ActiveTab } | null>(null);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [toasts, setToasts] = useState<Toast[]>([]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
-    } catch {
-      // ignore storage failures
-    }
-  }, [activeTab]);
 
   const [roles, setRoles] = useState<Role[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -112,8 +94,9 @@ export function useAppState() {
   const [employeeStatus, setEmployeeStatus] = useState<string>(DEFAULT_EMPLOYEE_FORM.status);
   const [employeeGrade, setEmployeeGrade] = useState<string>(DEFAULT_EMPLOYEE_FORM.grade);
   const [employeeSalary, setEmployeeSalary] = useState('');
+  const [salaryCurrency, setSalaryCurrency] = useState<Record<string, string>>({});
+  const [salaryStartDate, setSalaryStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [employeeSalaryById, setEmployeeSalaryById] = useState<Record<string, number>>({});
-  const [employeeActiveRateIdByEmployeeId, setEmployeeActiveRateIdByEmployeeId] = useState<Record<string, string>>({});
   const [employeeCsv, setEmployeeCsv] = useState<string>(DEFAULT_EMPLOYEE_IMPORT_CSV);
   const [editEmployeeId, setEditEmployeeId] = useState('');
   const [editEmployeeName, setEditEmployeeName] = useState('');
@@ -170,7 +153,9 @@ export function useAppState() {
     activeProjectSpaceId,
     companies,
     activeCompanyId,
+    isProjectHomeOpen,
     activeTab,
+    resources, setResources, restoringView, setRestoringView, planPosition, companyTabReturnRef,
     selectedYear,
     toasts,
     roles,
@@ -203,8 +188,8 @@ export function useAppState() {
     employeeStatus,
     employeeGrade,
     employeeSalary,
+    salaryCurrency, setSalaryCurrency, salaryStartDate, setSalaryStartDate,
     employeeSalaryById,
-    employeeActiveRateIdByEmployeeId,
     employeeCsv,
     editEmployeeId,
     editEmployeeName,
@@ -254,6 +239,7 @@ export function useAppState() {
     setActiveProjectSpaceId,
     setCompanies,
     setActiveCompanyId,
+    setIsProjectHomeOpen,
     setActiveTab,
     setSelectedYear,
     setToasts,
@@ -288,7 +274,6 @@ export function useAppState() {
     setEmployeeGrade,
     setEmployeeSalary,
     setEmployeeSalaryById,
-    setEmployeeActiveRateIdByEmployeeId,
     setEmployeeCsv,
     setEditEmployeeId,
     setEditEmployeeName,

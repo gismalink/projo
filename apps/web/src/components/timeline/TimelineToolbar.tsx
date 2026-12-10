@@ -1,8 +1,14 @@
+import { TimelineHistory } from './TimelineHistory';
 import { Icon } from '../Icon';
+import { YearSwitcher } from '../YearSwitcher';
 
 type TimelineToolbarProps = {
+  historyToken: string | null;
+  dragging: boolean;
   t: Record<string, string>;
   selectedYear: number;
+  columns: boolean;
+  onSelectEditor: (columns: boolean) => void;
   dragStepDays: 1 | 7 | 30;
   onOpenProjectModal: () => void;
   onYearChange: (nextYear: number) => Promise<void>;
@@ -15,6 +21,8 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
   const {
     t,
     selectedYear,
+    columns,
+    onSelectEditor,
     dragStepDays,
     onOpenProjectModal,
     onYearChange,
@@ -49,8 +57,26 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
             {t.stepMonth}
           </button>
         </div>
+        <div className="timeline-step-switch load-editor-switch" role="group" aria-label={t.loadEditor}>
+          <button type="button" className={columns ? 'tab' : 'tab active'} aria-pressed={!columns}
+            aria-label={t.interpolatedControls} data-tooltip={t.interpolatedControls} onClick={() => onSelectEditor(false)}>
+            <svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">
+              <path d="M3 11 13 4 23 9" fill="none" stroke="currentColor" strokeWidth="1.7" />
+              <g fill="currentColor"><circle cx="3" cy="11" r="2.3" /><circle cx="13" cy="4" r="2.3" /><circle cx="23" cy="9" r="2.3" /></g>
+            </svg>
+          </button>
+          <span data-tooltip={dragStepDays === 1 ? t.columnsUnavailable : t.columnControls}>
+            <button type="button" className={columns ? 'tab active' : 'tab'} aria-pressed={columns}
+              aria-label={t.columnControls} disabled={dragStepDays === 1} onClick={() => onSelectEditor(true)}>
+              <svg width="26" height="16" viewBox="0 0 26 16" fill="currentColor" aria-hidden="true">
+                <rect x="1" y="6" width="7" height="9" rx="1" /><rect x="10" y="1" width="7" height="14" rx="1" /><rect x="19" y="9" width="6" height="6" rx="1" />
+              </svg>
+            </button>
+          </span>
+        </div>
+        {props.historyToken && <TimelineHistory key={props.historyToken} token={props.historyToken} t={t} dragging={props.dragging} />}
       </div>
-      <div className="year-switcher">
+      <YearSwitcher year={selectedYear} onChange={onYearChange} t={t}>
         {canSeedDemoWorkspace ? (
           <button
             type="button"
@@ -73,26 +99,7 @@ export function TimelineToolbar(props: TimelineToolbarProps) {
         >
           <Icon name="plus" />
         </button>
-        <button
-          type="button"
-          className="timeline-toolbar-icon-btn"
-          onClick={() => onYearChange(selectedYear - 1)}
-          aria-label={t.prev}
-          data-tooltip={t.prev}
-        >
-          <Icon name="chevron-left" />
-        </button>
-        <strong>{selectedYear}</strong>
-        <button
-          type="button"
-          className="timeline-toolbar-icon-btn"
-          onClick={() => onYearChange(selectedYear + 1)}
-          aria-label={t.next}
-          data-tooltip={t.next}
-        >
-          <Icon name="chevron-right" />
-        </button>
-      </div>
+      </YearSwitcher>
     </div>
   );
 }

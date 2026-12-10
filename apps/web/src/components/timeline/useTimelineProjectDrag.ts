@@ -14,10 +14,8 @@ type ProjectDragState = {
 
 type PendingPlanPreview = {
   projectId: string;
-  mode: 'move' | 'resize-start' | 'resize-end';
   nextStart: Date;
   nextEnd: Date;
-  shiftDays: number;
 };
 
 type HoverProjectDragMode = {
@@ -37,8 +35,7 @@ type UseTimelineProjectDragParams = {
     projectId: string,
     nextStartIso: string,
     nextEndIso: string,
-    shiftDays: number,
-    mode: 'move' | 'resize-start' | 'resize-end',
+    shiftAssignments: boolean,
   ) => Promise<void>;
 };
 
@@ -48,7 +45,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
   const [dragState, setDragState] = useState<ProjectDragState | null>(null);
   const [pendingPlanPreview, setPendingPlanPreview] = useState<PendingPlanPreview | null>(null);
   const [hoverDragMode, setHoverDragMode] = useState<HoverProjectDragMode | null>(null);
-  const suppressToggleClickRef = useRef(false);
   const dragMovedRef = useRef(false);
 
   const beginPlanDrag = (
@@ -99,6 +95,9 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     if (!dragState) return;
     event.preventDefault();
     const deltaX = event.clientX - dragState.startX;
+    // A small pointer wobble during a double-click must not snap dates or move the team.
+    if (!dragMovedRef.current && Math.abs(deltaX) < 2) return;
+    dragMovedRef.current = true;
     const rawDays = (deltaX / dragState.trackWidth) * totalDays;
     const baseDate = dragState.mode === 'resize-end' ? dragState.endDate : dragState.startDate;
     const candidateDate = shiftDateByDays(baseDate, Math.round(rawDays));
@@ -128,9 +127,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
 
     const snappedDate = snapToBoundary(candidateDate);
     const shiftDays = diffDays(baseDate, snappedDate);
-    if (Math.abs(deltaX) >= 2) {
-      dragMovedRef.current = true;
-    }
     if (shiftDays !== dragState.shiftDays) {
       setDragState({ ...dragState, shiftDays });
     }
@@ -143,44 +139,28 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     const current = dragState;
     setDragState(null);
     setHoverDragMode(null);
-    suppressToggleClickRef.current = dragMovedRef.current;
     if (current.shiftDays === 0) return;
 
     const { nextStart, nextEnd } = resolveDragDates(current);
     const effectiveShiftDays = diffDays(current.startDate, nextStart);
-    const assignmentShiftDays = current.mode === 'resize-end' || current.keepAssignmentsInPlace ? 0 : effectiveShiftDays;
-    setPendingPlanPreview({
-      projectId: current.projectId,
-      mode: current.mode,
-      nextStart,
-      nextEnd,
-      shiftDays: assignmentShiftDays,
-    });
-
-    try {
-      await onAdjustProjectPlan(
-        current.projectId,
-        toApiDate(nextStart),
-        toApiDate(nextEnd),
-        assignmentShiftDays,
-        current.mode,
-      );
-    } finally {
-      setPendingPlanPreview((prev) => (prev && prev.projectId === current.projectId ? null : prev));
-    }
+    const shiftAssignments = current.mode !== 'resize-end' && !current.keepAssignmentsInPlace && effectiveShiftDays !== 0;
+    await savePlanDates(current.projectId, toApiDate(nextStart), toApiDate(nextEnd), shiftAssignments);
   };
+
+  async function savePlanDates(projectId: string, start: string, end: string, shiftAssignments: boolean) {
+    setPendingPlanPreview({ projectId, nextStart: new Date(start), nextEnd: new Date(end) });
+    try {
+      await onAdjustProjectPlan(projectId, start, end, shiftAssignments);
+    } finally {
+      setPendingPlanPreview(prev => prev?.projectId === projectId ? null : prev);
+    }
+  }
 
   const handlePlanBarHover = (event: ReactMouseEvent<HTMLElement>, row: ProjectTimelineRow) => {
     if (dragState) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const edgeWidth = 10;
-    let mode: 'move' | 'resize-start' | 'resize-end' = 'move';
-    if (x <= edgeWidth) {
-      mode = 'resize-start';
-    } else if (x >= rect.width - edgeWidth) {
-      mode = 'resize-end';
-    }
+    const handle = (event.target as HTMLElement).closest('.project-plan-handle');
+    const mode = handle?.classList.contains('left') ? 'resize-start'
+      : handle?.classList.contains('right') ? 'resize-end' : 'move';
     if (!hoverDragMode || hoverDragMode.projectId !== row.id || hoverDragMode.mode !== mode) {
       setHoverDragMode({ projectId: row.id, mode });
     }
@@ -189,16 +169,6 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
   const clearPlanBarHover = (row: ProjectTimelineRow) => {
     if (dragState) return;
     setHoverDragMode((prev) => (prev && prev.projectId === row.id ? null : prev));
-  };
-
-  const consumeSuppressedToggleClick = (event: ReactMouseEvent) => {
-    if (suppressToggleClickRef.current) {
-      event.preventDefault();
-      event.stopPropagation();
-      suppressToggleClickRef.current = false;
-      return true;
-    }
-    return false;
   };
 
   useEffect(() => {
@@ -226,9 +196,9 @@ export function useTimelineProjectDrag(params: UseTimelineProjectDragParams) {
     pendingPlanPreview,
     hoverDragMode,
     beginPlanDrag,
+    savePlanDates,
     resolveDragDates,
     handlePlanBarHover,
     clearPlanBarHover,
-    consumeSuppressedToggleClick,
   };
 }

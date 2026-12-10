@@ -4,6 +4,7 @@ import { Lang } from '../../pages/app-types';
 
 type AuthGateProps = {
   isOpen: boolean;
+  invited: boolean;
   t: Record<string, string>;
   authMode: 'login' | 'register';
   setAuthMode: (mode: 'login' | 'register') => void;
@@ -92,6 +93,7 @@ export function AuthGate(props: AuthGateProps) {
           </select>
         </div>
 
+        {props.invited && <p>{t.invitationSignIn}</p>}
         {isSsoOnly ? (
           <div className="timeline-form">
             <h2>{t.login}</h2>

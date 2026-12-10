@@ -1,9 +1,12 @@
 type IconName =
+  | 'undo'
+  | 'redo'
   | 'building'
   | 'upload'
   | 'plus'
   | 'refresh'
   | 'edit'
+  | 'eye'
   | 'calendar'
   | 'user-plus'
   | 'arrow-up'
@@ -22,8 +25,7 @@ type IconName =
   | 'trash'
   | 'door'
   | 'grid'
-  | 'settings'
-  | 'wand';
+  | 'settings';
 
 type IconProps = {
   name: IconName;
@@ -49,6 +51,10 @@ export function Icon({ name, size = 16, className }: IconProps) {
       aria-hidden="true"
       focusable="false"
     >
+      {(name === 'undo' || name === 'redo') && (
+        <path {...common} transform={name === 'redo' ? 'translate(24 0) scale(-1 1)' : undefined}
+          d="M9 5 3.5 10 9 15 M4 10h9a7 7 0 0 1 7 7v2" />
+      )}
       {name === 'building' ? (
         <>
           <path {...common} d="M4 20h16" />
@@ -79,6 +85,13 @@ export function Icon({ name, size = 16, className }: IconProps) {
           <path {...common} d="M4 17v-5h5" />
           <path {...common} d="M6.8 9.2A7 7 0 0 1 18.5 7" />
           <path {...common} d="M17.2 14.8A7 7 0 0 1 5.5 17" />
+        </>
+      ) : null}
+
+      {name === 'eye' ? (
+        <>
+          <path {...common} d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+          <circle {...common} cx="12" cy="12" r="3" />
         </>
       ) : null}
 
@@ -197,13 +210,6 @@ export function Icon({ name, size = 16, className }: IconProps) {
         </>
       ) : null}
 
-      {name === 'wand' ? (
-        <>
-          <path {...common} d="M5 19 19 5" />
-          <path {...common} d="m14 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2Z" />
-          <path {...common} d="m18 11 .6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6.6-1.2Z" />
-        </>
-      ) : null}
     </svg>
   );
 }

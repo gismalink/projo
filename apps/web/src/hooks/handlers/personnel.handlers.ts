@@ -12,25 +12,13 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
 
   async function upsertEmployeeCostRate(employeeId: string, salaryMonthly: number) {
     const amountPerHour = monthlyToHourly(salaryMonthly, MONTHLY_HOURS);
-    const existingRateId = state.employeeActiveRateIdByEmployeeId[employeeId];
-    if (existingRateId) {
-      await api.updateCostRate(
-        existingRateId,
-        {
-          amountPerHour,
-          currency: 'USD',
-        },
-        state.token as string,
-      );
-      return;
-    }
-
     await api.createCostRate(
       {
         employeeId,
         amountPerHour,
-        currency: 'USD',
-        validFrom: new Date().toISOString(),
+        amountPerMonth: salaryMonthly,
+        currency: state.salaryCurrency[employeeId] ?? 'RUB',
+        validFrom: new Date(state.salaryStartDate).toISOString(),
       },
       state.token as string,
     );
@@ -168,12 +156,12 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
     });
   }
 
-  async function handleSeedDemoWorkspace() {
-    if (!state.token) return;
+  async function handleSeedDemoWorkspace(token = state.token) {
+    if (!token) return;
     const ok = await runWithErrorToastVoid({
       operation: async () => {
-        await api.seedDemoWorkspace(state.token as string);
-        await refreshData(state.token as string, state.selectedYear);
+        await api.seedDemoWorkspace(token);
+        await refreshData(token, state.selectedYear);
       },
       fallbackMessage: t.uiSeedDemoWorkspaceFailed,
       errorText,
@@ -298,7 +286,6 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
     departmentId?: string;
     grade?: string;
     status?: string;
-    salaryMonthly?: number;
   }) {
     if (!state.token || !state.editEmployeeId || !payload.roleId) return;
     try {
@@ -316,22 +303,6 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
         state.token,
       );
 
-      const currentSalary = state.employeeSalaryById[state.editEmployeeId];
-      const normalizedSalary =
-        payload.salaryMonthly !== undefined && Number.isFinite(payload.salaryMonthly)
-          ? Math.round(payload.salaryMonthly)
-          : undefined;
-      const shouldUpdateSalary =
-        payload.salaryMonthly !== undefined &&
-        Number.isFinite(payload.salaryMonthly) &&
-        payload.salaryMonthly > 0 &&
-        normalizedSalary !== undefined &&
-        (currentSalary === undefined || Math.abs(currentSalary - normalizedSalary) >= 1);
-
-      if (shouldUpdateSalary) {
-        await upsertEmployeeCostRate(state.editEmployeeId, normalizedSalary as number);
-      }
-
       state.setEmployeeFullName(payload.fullName);
       state.setEmployeeEmail(normalizedEmail);
       state.setEmployeeRoleId(payload.roleId);
@@ -342,6 +313,18 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
     } catch (error) {
       pushToast(resolveErrorMessage(error, t.uiCreateEmployeeFailed, errorText));
     }
+  }
+
+  async function handleSaveSalary(amount: number) {
+    if (!state.token || !state.editEmployeeId || !state.salaryStartDate) return;
+    await runWithErrorToastVoid({
+      operation: async () => {
+        await upsertEmployeeCostRate(state.editEmployeeId, amount);
+        await refreshData(state.token as string, state.selectedYear);
+        pushToast(t.salarySaved);
+      },
+      fallbackMessage: t.uiCreateEmployeeFailed, errorText, pushToast,
+    });
   }
 
   function hasVacationOverlap(employeeId: string, startDate: string, endDate: string, excludeId?: string) {
@@ -631,6 +614,7 @@ export function createPersonnelHandlers({ state, t, errorText, pushToast, refres
     handleCreateEmployee,
     handleDeleteEmployee,
     handleAutoSaveEmployeeProfile,
+    handleSaveSalary,
     handleCreateVacationFromEmployeeModal,
     handleUpdateVacationFromEmployeeModal,
     handleDeleteVacationFromEmployeeModal,

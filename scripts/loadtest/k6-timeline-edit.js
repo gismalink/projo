@@ -29,7 +29,7 @@ export const options = {
 
 function authHeaders() {
   if (!JWT) {
-    throw new Error('PROJO_JWT is required (get it from /api/sso/get-token response in browser DevTools).');
+    throw new Error('PROJO_JWT is required (use accessToken from the plan session response in browser DevTools).');
   }
 
   return {

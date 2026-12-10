@@ -6,6 +6,7 @@ import {
   IsPositive,
   IsString,
   MaxLength,
+  Min,
 } from 'class-validator';
 
 export class CreateCostRateDto {
@@ -19,8 +20,14 @@ export class CreateCostRateDto {
 
   @Type(() => Number)
   @IsNumber()
-  @IsPositive()
+  @Min(0)
   amountPerHour!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amountPerMonth?: number;
 
   @IsOptional()
   @IsString()

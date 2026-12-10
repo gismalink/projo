@@ -90,7 +90,7 @@ export function createProjectsHandlers({
             startDate: new Date(state.editProjectStartDate).toISOString(),
             endDate: new Date(state.editProjectEndDate).toISOString(),
           },
-          state.token as string,
+          state.token as string, state.projects.find(p=>p.id===state.editProjectId)?.version ?? 0,
         );
         await refreshData(state.token as string, state.selectedYear, state.editProjectId as string);
       },
@@ -105,29 +105,17 @@ export function createProjectsHandlers({
   }
 
   async function handleAutoSaveProjectMeta(
-    projectId: string,
-    payload: { code: string; name: string; startDate: string; endDate: string; teamTemplateId?: string | null },
+    projectId: string, payload: import('../../api/client').UpdateProjectPayload, version:number,
   ) {
     if (!state.token) return;
-
-    await runWithErrorToast({
+    const token = state.token;
+    return runWithErrorToast({
       operation: async () => {
-        await api.updateProject(
-          projectId,
-          {
-            code: payload.code,
-            name: payload.name,
-            startDate: payload.startDate,
-            endDate: payload.endDate,
-            teamTemplateId: payload.teamTemplateId === undefined ? undefined : payload.teamTemplateId || '',
-          },
-          state.token as string,
-        );
-        await refreshData(state.token as string, state.selectedYear, projectId);
+        const updated=await api.updateProject(projectId,payload,token,version);
+        window.dispatchEvent(new Event('plan:changed'));
+        return updated.version;
       },
-      fallbackMessage: t.uiCreateProjectFailed,
-      errorText,
-      pushToast,
+      fallbackMessage: t.uiCreateProjectFailed, errorText, pushToast,
     });
   }
 
@@ -150,7 +138,7 @@ export function createProjectsHandlers({
 
     await runWithErrorToast({
       operation: async () => {
-        await api.deleteProject(projectId, state.token as string);
+        await api.deleteProject(projectId, state.token as string,state.timeline.find(p=>p.id===projectId)?.version ?? 0);
         await refreshData(state.token as string, state.selectedYear);
       },
       fallbackMessage: t.uiDeleteProjectSpaceFailed,

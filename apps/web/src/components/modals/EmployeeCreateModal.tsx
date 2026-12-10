@@ -4,6 +4,9 @@ import { Role } from '../../pages/app-types';
 import { EmployeeProfileFields } from './EmployeeProfileFields';
 
 type EmployeeCreateModalProps = {
+  salaryCurrency: string;
+  salaryStartDate: string;
+  setSalaryStartDate: (date: string) => void;
   t: Record<string, string>;
   roles: Role[];
   departments: DepartmentItem[];
@@ -65,6 +68,9 @@ export function EmployeeCreateModal(props: EmployeeCreateModalProps) {
         </div>
         <form className="timeline-form" onSubmit={onSubmit}>
           <EmployeeProfileFields
+            salaryCurrency={props.salaryCurrency}
+            salaryStartDate={props.salaryStartDate}
+            setSalaryStartDate={props.setSalaryStartDate}
             t={t}
             roles={roles}
             departments={departments}

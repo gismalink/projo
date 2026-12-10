@@ -1,8 +1,8 @@
-import { Dispatch, SetStateAction } from 'react';
+import { Dispatch, SetStateAction, lazy, Suspense } from 'react';
 import { AdminOverviewResponse, api, GradeItem } from '../../api/client';
 import { DEFAULT_EMPLOYEE_STATUS, DEFAULT_VACATION_TYPE } from '../../constants/app.constants';
 import { DEFAULT_DATE_INPUTS } from '../../constants/seed-defaults.constants';
-import { isoToInputDate, roleColorOrDefault, timelineStyle, useAppData, utilizationColor } from '../../hooks/useAppData';
+import { isoToInputDate, roleColorOrDefault, useAppData, utilizationColor } from '../../hooks/useAppData';
 import { AdminUsersTable } from '../admin/AdminUsersTable';
 import { AssignmentModal } from '../modals/AssignmentModal';
 import { EmployeeCreateModal } from '../modals/EmployeeCreateModal';
@@ -15,8 +15,14 @@ import { PersonnelTab } from '../personnel/PersonnelTab';
 import { RolesTab } from '../roles/RolesTab';
 import { TimelineTab } from '../timeline/TimelineTab';
 
+const ResourcePanel = lazy(async () => ({
+  default: (await import('../resource-plan/ResourcePanel')).ResourcePanel,
+}));
+
 type CompanyTabsContentProps = {
   app: ReturnType<typeof useAppData>;
+  resources: boolean;
+  onShowEmployee: (id: string) => void;
   t: Record<string, string>;
   locale: string;
   months: string[];
@@ -35,6 +41,8 @@ type CompanyTabsContentProps = {
 
 export function CompanyTabsContent({
   app,
+  resources,
+  onShowEmployee,
   t,
   locale,
   months,
@@ -65,11 +73,13 @@ export function CompanyTabsContent({
           roleByName={app.roleByName}
           utilizationByEmployee={app.utilizationByEmployee}
           monthlyUtilizationByEmployee={app.monthlyUtilizationByEmployee}
+          salaryCurrency={app.salaryCurrency}
           employeeSalaryById={app.employeeSalaryById}
           toggleRoleFilter={app.toggleRoleFilter}
           clearRoleFilters={() => app.setSelectedRoleFilters([])}
           openEmployeeModal={(employee) => {
             const foundRole = app.roles.find((role) => role.name === employee.role?.name);
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId(employee.id);
             app.setEmployeeFullName(employee.fullName);
             app.setEmployeeEmail(employee.email ?? '');
@@ -88,6 +98,7 @@ export function CompanyTabsContent({
           }}
           deleteEmployee={(employeeId) => app.handleDeleteEmployee(employeeId)}
           openEmployeeCreateModal={() => {
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId('');
             app.setEmployeeFullName('');
             app.setEmployeeEmail('');
@@ -117,6 +128,9 @@ export function CompanyTabsContent({
           employeeDepartmentId={app.employeeDepartmentId}
           employeeGrade={app.employeeGrade}
           employeeStatus={app.employeeStatus}
+          salaryCurrency={app.salaryCurrency[app.editEmployeeId] ?? 'RUB'}
+          salaryStartDate={app.salaryStartDate}
+          setSalaryStartDate={app.setSalaryStartDate}
           employeeSalary={app.employeeSalary}
           gradeOptions={gradeOptions}
           onClose={() => app.setIsEmployeeCreateModalOpen(false)}
@@ -228,8 +242,25 @@ export function CompanyTabsContent({
         <AdminUsersTable t={t} adminOverview={adminOverview} isLoading={isAdminOverviewLoading} />
       ) : null}
 
-      {app.activeTab === 'timeline' ? (
+      {app.activeTab === 'timeline' && resources && app.token && (
+        <Suspense fallback={<section className="card">Загрузка ресурсного плана…</section>}>
+          <ResourcePanel
+            onShowEmployee={onShowEmployee}
+            position={app.planPosition}
+            key={app.token}
+            token={app.token}
+            year={app.selectedYear}
+            onYearChange={app.setSelectedYear}
+            departments={app.departments}
+            roles={app.roles}
+            t={t}
+          />
+        </Suspense>
+      )}
+      {app.activeTab === 'timeline' && !resources ? (
         <TimelineTab
+          token={app.token}
+          position={app.planPosition}
           t={t}
           locale={locale}
           months={months}
@@ -242,7 +273,7 @@ export function CompanyTabsContent({
           employees={app.employees}
           roles={app.roles}
           teamTemplates={app.teamTemplates}
-          grades={grades}
+          departments={app.departments}
           sortedTimeline={app.sortedTimeline}
           calendarDays={app.calendarDays}
           calendarHealth={app.calendarHealth}
@@ -263,12 +294,11 @@ export function CompanyTabsContent({
           onYearChange={app.handleYearChange}
           onDeleteAssignment={app.handleDeleteAssignment}
           onAdjustAssignmentPlan={app.handleAdjustAssignmentPlan}
-          onUpdateAssignmentCurve={async (projectId, assignmentId, loadProfile) => {
-            return (await app.handleUpdateAssignmentCurve(projectId, assignmentId, loadProfile)) ?? false;
+          onUpdateAssignmentLoad={async (projectId, assignmentId, change) => {
+            return (await app.handleUpdateAssignmentLoad(projectId, assignmentId, change)) ?? false;
           }}
           onMoveProject={app.handleMoveProject}
           onAdjustProjectPlan={app.handleAdjustProjectPlan}
-          timelineStyle={timelineStyle}
           isoToInputDate={isoToInputDate}
         />
       ) : null}
@@ -340,14 +370,19 @@ export function CompanyTabsContent({
           employeeDepartmentId={app.employeeDepartmentId}
           employeeGrade={app.employeeGrade}
           employeeStatus={app.employeeStatus}
+          salaryCurrency={app.salaryCurrency[app.editEmployeeId] ?? 'RUB'}
+          salaryStartDate={app.salaryStartDate}
+          setSalaryStartDate={app.setSalaryStartDate}
           employeeSalary={app.employeeSalary}
           selectedYear={app.selectedYear}
           gradeOptions={gradeOptions}
           onClose={() => {
+            app.setSalaryStartDate(new Date().toISOString().slice(0, 10));
             app.setEditEmployeeId('');
             app.setIsEmployeeModalOpen(false);
           }}
           vacations={app.vacations.filter((vacation) => vacation.employeeId === app.editEmployeeId)}
+          onSaveSalary={app.handleSaveSalary}
           onProfileAutoSave={app.handleAutoSaveEmployeeProfile}
           onCreateVacation={app.handleCreateVacationFromEmployeeModal}
           onUpdateVacation={app.handleUpdateVacationFromEmployeeModal}

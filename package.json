@@ -16,18 +16,28 @@
     "lint": "npm run lint -ws",
     "typecheck": "npm run typecheck -ws --if-present",
     "test": "npm run test -ws",
-    "audit:api": "npm audit -w @projo/api --omit=dev --audit-level=high",
+    "audit:api": "npm audit -w @projo/api --include=dev --audit-level=low",
     "audit": "npm run audit:api",
     "seed:salaries": "node ./scripts/seed-employee-salaries.mjs",
     "test:e2e:api": "node --test ./scripts/e2e-api-smoke.test.mjs",
     "test:e2e:api:core": "E2E_SUITE=core node --test ./scripts/e2e-api-smoke.test.mjs",
     "test:e2e:api:extended": "E2E_SUITE=extended node --test ./scripts/e2e-api-smoke.test.mjs",
+    "test:e2e:collaboration": "node --test scripts/collaboration.test.mjs",
+    "test:e2e:resources": "node --test scripts/resource-plan.test.mjs",
     "test:e2e:api:gate": "node ./scripts/e2e-api-smoke-gate.mjs",
     "test:e2e:api:gate:core": "E2E_SUITE=core node ./scripts/e2e-api-smoke-gate.mjs",
     "test:e2e:api:gate:extended": "E2E_SUITE=extended node ./scripts/e2e-api-smoke-gate.mjs",
     "deploy:test": "bash ./scripts/examples/deploy-test-from-ref.sh \"${TEST_REF:?set TEST_REF=origin/feature/<name>}\" \"${REPO_DIR:-$HOME/projo}\"",
-    "deploy:prod": "bash ./scripts/examples/deploy-prod-from-ref.sh \"${PROD_REF:-projo/main}\" \"${REPO_DIR:-$HOME/projo}\"",
+    "deploy:prod": "bash ./scripts/examples/deploy-prod-from-ref.sh \"${PROD_REF:-origin/main}\" \"${REPO_DIR:-$HOME/projo}\"",
     "check": "bash ./scripts/verify-all.sh",
-    "ci": "npm run check"
+    "ci": "npm run check",
+    "test:sso-routing": "node --test scripts/sso-internal-routing.test.cjs"
+  },
+  "devDependencies": {
+    "@typescript-eslint/parser": "^8.74.0"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.6"
   }
 }

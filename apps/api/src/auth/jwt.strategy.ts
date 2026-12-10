@@ -9,6 +9,7 @@ import { parseJwtSecretMap } from './jwt-secrets';
 import * as bcrypt from 'bcrypt';
 
 type JwtPayload = {
+  exp?: number;
   sub: string;
   email?: string | null;
   role?: AppRoleValue | string;
@@ -72,9 +73,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const tokenEmail = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
     const tokenSub = typeof payload.sub === 'string' ? payload.sub : '';
 
-    let context = tokenEmail ? await this.usersService.resolveAuthContextByEmail(tokenEmail) : null;
+    let context = tokenEmail ? await this.usersService.resolveAuthContextByEmail(tokenEmail, payload.workspaceId) : null;
     if (!context && tokenSub) {
-      context = await this.usersService.resolveAuthContextByUserId(tokenSub);
+      context = await this.usersService.resolveAuthContextByUserId(tokenSub, payload.workspaceId);
     }
 
     if (!context) {
@@ -100,7 +101,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         appRole: appRole as any,
       });
 
-      context = await this.usersService.resolveAuthContextByEmail(tokenEmail);
+      context = await this.usersService.resolveAuthContextByEmail(tokenEmail, payload.workspaceId);
     }
 
     if (!context) {
@@ -108,6 +109,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     return {
+      workspaceBound: Boolean(payload.workspaceId), exp: payload.exp,
       userId: context.user.id,
       email: context.user.email,
       role: context.workspaceRole,

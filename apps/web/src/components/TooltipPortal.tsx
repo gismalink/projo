@@ -177,7 +177,6 @@ export function TooltipPortal() {
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize, true);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useLayoutEffect(() => {
@@ -186,7 +185,6 @@ export function TooltipPortal() {
     // Re-measure after paint in case fonts/layout shift.
     const id = window.requestAnimationFrame(updatePosition);
     return () => window.cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.visible, state.text]);
 
   if (!root) return null;

@@ -21,8 +21,8 @@ This is designed for **test** environment first.
 ## Get JWT (SSO mode)
 1) Open `https://test.projo.gismalink.art` in the browser and log in.
 2) Open DevTools → Network.
-3) Find request `GET /api/sso/get-token`.
-4) In its JSON response, copy `token`.
+3) Find the response to `POST /api/auth/session` or the most recent `POST /api/auth/projects/switch` for the plan under test.
+4) In its JSON response, copy `accessToken`.
 
 ## Run
 ```bash

@@ -1,4 +1,15 @@
-const API_URL = import.meta.env.VITE_API_URL ?? '/api';
+import { requestSignal } from './session';
+export { canReadRates, sessionIsCurrent, setApiSession } from './session';
+export const API_URL = import.meta.env.VITE_API_URL ?? '/api';
+
+export async function uploadResourcePlan(file:File,year:number,token:string,digest?:string,newCompany=false){
+  const form=new FormData();
+  form.set('file',file);
+  if(digest)form.set('digest',digest);
+  if(newCompany)form.set('destination','new');
+  return requestFormData<{digest:string;counts:{employees:number;projects:number;assignments:number};workspaceId?:string}>(
+    '/resource-plan/'+year+(digest?'/import':'/preview'),form,token);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -55,6 +66,8 @@ export type ProjectSpaceItem = {
   name: string;
   role: string;
   isOwner: boolean;
+  previewYear: number;
+  hasAssignments: boolean;
   projectsCount: number;
   totalAllocationPercent: number;
   peakAllocationPercent: number;
@@ -99,64 +112,8 @@ export type CompanyXlsxImportSheetsResponse = {
   sheets: string[];
 };
 
-export type AiImportAssistantResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  answer: string;
-};
-
-export type AiImportNormalizeResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: Array<{
-      projectName: string;
-      employeeName: string;
-      monthlyPercent: Record<string, number>;
-    }>;
-  };
-  fileName: string;
-  mimeType: string;
-  fileBase64: string;
-  preview: CompanyXlsxImportPreviewResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
-};
-
-export type AiImportNormalizeApplyResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: Array<{
-      projectName: string;
-      employeeName: string;
-      monthlyPercent: Record<string, number>;
-    }>;
-  };
-  preview: CompanyXlsxImportPreviewResponse;
-  apply: CompanyXlsxImportApplyResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
-};
-
 export type CompanyXlsxImportPreviewResponse = {
+  digest: string;
   counts: {
     projects: number;
     employees: number;
@@ -235,6 +192,7 @@ export type ProjectSpaceNameResponse = {
 };
 
 export type ProjectTimelineRow = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -248,6 +206,7 @@ export type ProjectTimelineRow = {
 };
 
 export type ProjectListItem = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -273,7 +232,7 @@ export type CreateProjectPayload = {
   links?: string[];
   teamTemplateId?: string;
 };
-export type UpdateProjectPayload = Partial<CreateProjectPayload>;
+export type UpdateProjectPayload = Partial<CreateProjectPayload> & { shiftAssignments?: boolean };
 export type CopyProjectPayload = {
   name?: string;
 };
@@ -424,13 +383,24 @@ export type CreateAssignmentPayload = {
   };
 };
 
-export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload>;
+type ColumnPatch = {column: {start:number;end:number;value:number;expected:number[]}};
+export type AssignmentLoadChange =
+  | ColumnPatch
+  | {
+      loadProfile: { mode: 'curve'; points: Array<{ date: string; value: number }> };
+      assignmentStartDate?: string;
+      assignmentEndDate?: string;
+    }
+  | { loadProfile: { mode: 'flat' }; allocationPercent: number };
+
+export type UpdateAssignmentPayload = Partial<CreateAssignmentPayload> | ColumnPatch;
 
 export type CostRateItem = {
   id: string;
   employeeId: string | null;
   roleId: string | null;
   amountPerHour: string | number;
+  amountPerMonth?: string | number | null;
   currency: string;
   validFrom: string;
   validTo: string | null;
@@ -442,6 +412,7 @@ export type CreateCostRatePayload = {
   employeeId?: string;
   roleId?: string;
   amountPerHour: number;
+  amountPerMonth?: number;
   currency?: string;
   validFrom: string;
   validTo?: string;
@@ -450,6 +421,7 @@ export type CreateCostRatePayload = {
 export type UpdateCostRatePayload = Partial<CreateCostRatePayload>;
 
 export type AssignmentItem = {
+  version: number;
   id: string;
   projectId: string;
   employeeId: string;
@@ -468,6 +440,7 @@ export type AssignmentItem = {
 };
 
 export type ProjectDetail = {
+  version: number;
   id: string;
   code: string;
   name: string;
@@ -491,18 +464,21 @@ export type ProjectDetail = {
       };
     }>;
   } | null;
+  hours?: { totalPlannedHours: number; totalActualHours: number; totalLostHours: number };
   costSummary?: {
     totalPlannedHours: number;
     totalActualHours: number;
     totalLostHours: number;
-    totalPlannedCost: number;
-    totalActualCost: number;
-    totalLostCost: number;
-    currency: string;
+    totalPlannedCost: number | null;
+    totalActualCost: number | null;
+    totalLostCost: number | null;
+    currency: string | null;
+    byCurrency?: Array<{ currency: string; totalPlannedCost: number; totalActualCost: number; totalLostCost: number }>;
     missingRateDays: number;
     missingRateHours: number;
   };
   assignments: Array<{
+    version: number;
     id: string;
     projectId: string;
     employeeId: string;
@@ -571,9 +547,10 @@ export type CalendarHealthResponse = {
   nextYear: CalendarHealthYearState;
 };
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
+    signal: requestSignal(token, path === '/auth/session'),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -611,12 +588,17 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
     throw new ApiError(code, response.status, message || code, details);
   }
 
-  return (await response.json()) as T;
+  const result = (await response.json()) as T;
+  if (options.method === 'POST' && /^\/(projects|assignments)(\/[^/]+\/copy)?$/.test(path)) {
+    window.dispatchEvent(new Event('plan:history'));
+  }
+  return result;
 }
 
-async function requestFormData<T>(path: string, formData: FormData, token: string): Promise<T> {
+export async function requestFormData<T>(path: string, formData: FormData, token: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     method: 'POST',
+    signal: requestSignal(token),
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -656,7 +638,55 @@ async function requestFormData<T>(path: string, formData: FormData, token: strin
   return (await response.json()) as T;
 }
 
+export type PlanVisitor = { userId: string; fullName: string; canEdit: boolean };
+
+let pendingWrites = 0;
+async function saveVersion<T>(path: string, options: RequestInit, token: string, version: number) {
+  const write = (v: number) => request<T>(path + '?version=' + v, options, token);
+  const notify = () => window.dispatchEvent(new CustomEvent('plan:saving', { detail: pendingWrites }));
+  pendingWrites++;
+  notify();
+  try {
+    try {
+      return await write(version);
+    } catch (e) {
+      if (
+        !(e instanceof ApiError) ||
+        e.status !== 409 ||
+        !e.details ||
+        typeof e.details !== 'object' ||
+        !('currentVersion' in e.details)
+      )
+        throw e;
+      const next = e.details.currentVersion;
+      window.dispatchEvent(new Event('plan:changed'));
+      if (typeof next === 'number' && options.method === 'PATCH') {
+        if (
+          window.confirm(
+            'Запись уже изменена. ОК — применить мою правку поверх новой версии. Отмена — загрузить актуальную версию.',
+          )
+        )
+          return await write(next);
+        throw new DOMException('Loaded current version', 'AbortError');
+      }
+      throw e;
+    }
+  } finally {
+    pendingWrites--;
+    notify();
+  }
+}
+
 export const api = {
+  visitPlan: (tabId: string, token: string) =>
+    request<PlanVisitor[]>('/presence/' + tabId, { method: 'POST' }, token),
+  // The old session's requests may already be cancelled when switching plans.
+  leavePlan: (tabId: string, token: string) =>
+    fetch(API_URL + '/presence/' + tabId, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + token },
+      keepalive: true,
+    }),
   login: (email: string, password: string) =>
     request<LoginResponse>('/auth/login', {
       method: 'POST',
@@ -672,6 +702,7 @@ export const api = {
     request<AuthUser>('/auth/me', { method: 'PATCH', body: JSON.stringify(payload) }, token),
   changePassword: (payload: ChangePasswordPayload, token: string) =>
     request<{ success: true }>('/auth/change-password', { method: 'POST', body: JSON.stringify(payload) }, token),
+  bindSession: (token: string) => request<LoginResponse>('/auth/session', { method: 'POST' }, token),
   logout: (token: string) => request<{ success: true }>('/auth/logout', { method: 'POST' }, token),
 
   ssoGetToken: () => request<SsoGetTokenResponse>('/sso/get-token', { credentials: 'include' }),
@@ -683,39 +714,6 @@ export const api = {
     formData.append('file', file);
     return requestFormData<CompanyXlsxImportSheetsResponse>('/imports/xlsx/company/sheets', formData, token);
   },
-  askImportAssistant: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportAssistantResponse>('/imports/xlsx/company/ai/ask', formData, token);
-  },
-  normalizeImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportNormalizeResponse>('/imports/xlsx/company/ai/normalize', formData, token);
-  },
-  normalizeAndApplyImportWithAi: (message: string, token: string, options?: { file?: File; sheetName?: string }) => {
-    const formData = new FormData();
-    formData.append('message', message);
-    if (options?.sheetName) {
-      formData.append('sheetName', options.sheetName);
-    }
-    if (options?.file) {
-      formData.append('file', options.file);
-    }
-    return requestFormData<AiImportNormalizeApplyResponse>('/imports/xlsx/company/ai/normalize-apply', formData, token);
-  },
   previewCompanyXlsxImport: (file: File, token: string, sheetName?: string) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -724,8 +722,10 @@ export const api = {
     }
     return requestFormData<CompanyXlsxImportPreviewResponse>('/imports/xlsx/company/preview', formData, token);
   },
-  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string) => {
+  applyCompanyXlsxImport: (file: File, token: string, sheetName?: string, targetWorkspaceId?: string, digest?: string) => {
     const formData = new FormData();
+    if (digest) formData.append('digest', digest);
+    if (targetWorkspaceId) formData.append('targetWorkspaceId', targetWorkspaceId);
     formData.append('file', file);
     if (sheetName) {
       formData.append('sheetName', sheetName);
@@ -779,6 +779,16 @@ export const api = {
     }, token),
   getProjectMembers: (projectId: string, token: string) =>
     request<ProjectMembersResponse>(`/auth/projects/${projectId}/members`, {}, token),
+  createInviteLink: (projectId: string, permission: ProjectPermission, token: string) =>
+    request<{ code: string; expiresAt: string }>(`/auth/projects/${projectId}/invite-links`, {
+      method: 'POST',
+      body: JSON.stringify({ permission }),
+    }, token),
+  acceptInviteLink: (code: string, token: string) =>
+    request<LoginResponse>('/auth/invite-links/accept', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }, token),
   inviteProjectMember: (projectId: string, email: string, permission: ProjectPermission, token: string) =>
     request<ProjectMembersResponse>(`/auth/projects/${projectId}/invite`, {
       method: 'POST',
@@ -852,16 +862,17 @@ export const api = {
   getCalendarHealth: (token: string) => request<CalendarHealthResponse>('/calendar/health/status', {}, token),
   createProject: (payload: CreateProjectPayload, token: string) =>
     request('/projects', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateProject: (projectId: string, payload: UpdateProjectPayload, token: string) =>
-    request(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
+  updateProject: (projectId: string, payload: UpdateProjectPayload, token: string, version: number) =>
+    saveVersion<ProjectListItem>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token, version),
   copyProject: (projectId: string, payload: CopyProjectPayload | undefined, token: string) =>
     request<ProjectListItem>(`/projects/${projectId}/copy`, { method: 'POST', body: JSON.stringify(payload ?? {}) }, token),
-  deleteProject: (projectId: string, token: string) => request(`/projects/${projectId}`, { method: 'DELETE' }, token),
+  deleteProject: (projectId: string, token: string, version: number) => saveVersion<ProjectListItem>(`/projects/${projectId}`, { method: 'DELETE' }, token, version),
   createAssignment: (payload: CreateAssignmentPayload, token: string) =>
     request('/assignments', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateAssignment: (assignmentId: string, payload: UpdateAssignmentPayload, token: string) =>
-    request(`/assignments/${assignmentId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
-  deleteAssignment: (assignmentId: string, token: string) => request(`/assignments/${assignmentId}`, { method: 'DELETE' }, token),
+  updateAssignment: (assignmentId: string, payload: UpdateAssignmentPayload, token: string, version: number) =>
+    saveVersion<AssignmentItem>(`/assignments/${assignmentId}`, { method: 'PATCH', body: JSON.stringify(payload) }, token, version),
+  deleteAssignment: (assignmentId: string, token: string, version: number) => saveVersion<AssignmentItem>(`/assignments/${assignmentId}`, { method: 'DELETE' }, token, version),
+  getYearDetails: (year: number, token: string) => request<ProjectDetail[]>(`/projects/year/${year}/details`, {}, token),
   getCostRates: (token: string) => request<CostRateItem[]>('/cost-rates', {}, token),
   createCostRate: (payload: CreateCostRatePayload, token: string) =>
     request<CostRateItem>('/cost-rates', { method: 'POST', body: JSON.stringify(payload) }, token),

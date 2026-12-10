@@ -1,9 +1,11 @@
 import { FormEvent } from 'react';
-import { api } from '../../api/client';
+import { readView, saveView } from '../../view-memory';
+import { hasInvitation, takeInvitation } from '../../invite-link';
+import { api, type LoginResponse, uploadResourcePlan, setApiSession, sessionIsCurrent } from '../../api/client';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast, runWithErrorToastVoid } from './handler-utils';
 
-export function createAuthHandlers({ state, t, errorText, pushToast, refreshData }: HandlerDeps) {
+export function createAuthHandlers({ state, t, errorText, pushToast, refreshData, switchSequence }: HandlerDeps) {
   const AUTH_MODE = (import.meta.env.VITE_AUTH_MODE ?? 'local').toLowerCase();
   const AUTH_BASE_URL_OVERRIDE = import.meta.env.VITE_AUTH_BASE_URL ?? '';
 
@@ -55,6 +57,29 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     },
     options?: { includeIdentity?: boolean },
   ) {
+    setApiSession(payload);
+    state.planPosition.current = {};
+    state.companyTabReturnRef.current = null;
+    state.setResources(false);
+    state.setTimelineOrder([]);
+    state.setRoles([]);
+    state.setSkills([]);
+    state.setDepartments([]);
+    state.setTeamTemplates([]);
+    state.setSelectedProjectId('');
+    state.setExpandedProjectIds([]);
+    state.setIsEmployeeModalOpen(false);
+    state.setIsEmployeeCreateModalOpen(false);
+    state.setEmployeeSalary('');
+    state.setProjects([]);
+    state.setAssignments([]);
+    state.setEmployees([]);
+    state.setVacations([]);
+    state.setTimeline([]);
+    state.setProjectDetails({});
+    state.setSelectedProjectDetail(null);
+    state.setEmployeeSalaryById({});
+    state.setSalaryCurrency({});
     state.setToken(payload.accessToken);
     state.setCurrentUserRole(payload.user.workspaceRole ?? payload.user.role);
     state.setCurrentWorkspaceId(payload.user.workspaceId ?? '');
@@ -64,6 +89,11 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       state.setCurrentUserEmail(payload.user.email);
       state.setCurrentUserFullName(payload.user.fullName);
     }
+  }
+
+  async function loadSession(token: string, year = state.selectedYear) {
+    const [, , projects] = await Promise.all([refreshData(token, year), loadMyCompanies(token), loadMyProjects(token)]);
+    return projects;
   }
 
   async function loadMyProjects(tokenOverride?: string) {
@@ -77,10 +107,11 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       pushToast,
     });
 
-    if (projects) {
+    if (projects && sessionIsCurrent(authToken)) {
       state.setMyProjectSpaces(projects.myProjects);
       state.setSharedProjectSpaces(projects.sharedProjects);
       state.setActiveProjectSpaceId(projects.activeProjectId);
+      return projects;
     }
   }
 
@@ -95,9 +126,104 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       pushToast,
     });
 
-    if (companiesResult) {
+    if (companiesResult && sessionIsCurrent(authToken)) {
       state.setCompanies(companiesResult.companies);
       state.setActiveCompanyId(companiesResult.activeCompanyId);
+    }
+  }
+
+  async function acceptPendingInvitation(token: string) {
+    const code = takeInvitation();
+    if (code === null) return false;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      pushToast(errorText.ERR_AUTH_INVITATION_INVALID);
+      return false;
+    }
+    const result = await runWithErrorToast({
+      operation: () => api.acceptInviteLink(code, token),
+      fallbackMessage: t.uiInviteFailed,
+      errorText,
+      pushToast,
+    });
+    if (!result || !sessionIsCurrent(token)) return false;
+    applyAuthSession(result);
+    state.setRestoringView(false);
+    state.setActiveTab('timeline');
+    state.setIsProjectHomeOpen(false);
+    const projects = await loadMyProjects(result.accessToken);
+    if (!sessionIsCurrent(result.accessToken)) return true;
+    const project = projects?.sharedProjects.find(item => item.id === result.user.workspaceId);
+    const year = project?.previewYear ?? state.selectedYear;
+    state.setSelectedYear(year);
+    await runWithErrorToast({
+      operation: () => Promise.all([loadMyCompanies(result.accessToken), refreshData(result.accessToken, year)]),
+      fallbackMessage: t.uiLoadProjectsFailed,
+      errorText,
+      pushToast,
+    });
+    return true;
+  }
+
+  async function finishLogin(session: LoginResponse) {
+    let view = hasInvitation() ? null : readView(session.user.id);
+    state.setRestoringView(!!view);
+    applyAuthSession(session, { includeIdentity: true });
+    state.setActiveTab('timeline');
+    if (await acceptPendingInvitation(session.accessToken)) return;
+    if (!sessionIsCurrent(session.accessToken)) return;
+    let token = session.accessToken;
+    try {
+      // Another tab may have changed the default plan. Always let the API check membership.
+      if (view && view.workspaceId !== session.user.workspaceId) {
+        const workspaceId = view.workspaceId;
+        const next = await runWithErrorToast({
+          operation: () => api.switchProjectSpace(workspaceId, token),
+          fallbackMessage: t.uiSwitchProjectSpaceFailed,
+          errorText,
+          pushToast,
+        });
+        if (!sessionIsCurrent(token)) return;
+        if (next && next.user.workspaceId === workspaceId) {
+          applyAuthSession(next);
+          token = next.accessToken;
+        } else {
+          view = null;
+        }
+      }
+      if (!view) {
+        state.setIsProjectHomeOpen(true);
+        await loadSession(token);
+        return;
+      }
+
+      state.setSelectedYear(view.year);
+      const projects = await loadSession(token, view.year);
+      if (!sessionIsCurrent(token)) return;
+      const { workspaceId, order, expanded, tab, fromHome, position, resources } = view;
+      const available = projects && [...projects.myProjects, ...projects.sharedProjects].some(item => item.id === workspaceId);
+      if (!available && (tab === 'timeline' || !fromHome)) {
+        state.setIsProjectHomeOpen(true);
+        return;
+      }
+      state.setTimelineOrder(current => {
+        const kept = order.filter(id => current.includes(id));
+        return [...kept, ...current.filter(id => !kept.includes(id))];
+      });
+      state.setExpandedProjectIds(expanded.filter(id => order.includes(id)));
+      state.planPosition.current = position;
+      state.setResources(resources);
+      if (tab !== 'timeline') {
+        state.companyTabReturnRef.current = { activeTab: 'timeline', isProjectHomeOpen: fromHome };
+      }
+      state.setActiveTab(tab);
+      state.setIsProjectHomeOpen(false);
+    } catch (error) {
+      if (sessionIsCurrent(token)) {
+        state.setIsProjectHomeOpen(true);
+        pushToast(error instanceof Error ? error.message : t.uiLoadProjectsFailed);
+      }
+    } finally {
+      if (sessionIsCurrent(token)) state.setRestoringView(false);
     }
   }
 
@@ -123,12 +249,9 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     await runWithErrorToast({
       operation: async () => {
         const result = await api.login(normalizedEmail, trimmedPassword);
-        applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await finishLogin(result);
       },
       fallbackMessage: t.uiLoginFailed,
       errorText,
@@ -174,12 +297,9 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
           fullName: trimmedFullName,
           password: trimmedPassword,
         });
-        applyAuthSession(result, { includeIdentity: true });
         state.setEmail(normalizedEmail);
         state.setPassword('');
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await finishLogin(result);
       },
       fallbackMessage: t.uiRegisterFailed,
       errorText,
@@ -196,13 +316,12 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       return;
     }
 
-    await runWithErrorToast({
+    return runWithErrorToast({
       operation: async () => {
         const result = await api.createProjectSpace(trimmedName, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
+        return result;
       },
       fallbackMessage: t.uiCreateProjectSpaceFailed,
       errorText,
@@ -223,9 +342,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.createCompany(trimmedName, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiCreateCompanyFailed,
       errorText,
@@ -240,11 +357,11 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
 
     await runWithErrorToast({
       operation: async () => {
+        const sequence = ++switchSequence.current;
         const result = await api.switchCompany(companyId, state.token as string);
+        if (sequence !== switchSequence.current) return;
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiSwitchCompanyFailed,
       errorText,
@@ -293,6 +410,23 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
           return;
         }
 
+        if (['Задействования','Контроль сумм трудозатрат','Сотрудники-оклады'].every(name=>sheets.includes(name))) {
+          const chosen=window.prompt('Для какого года импортировать ресурсный план?',String(state.selectedYear));
+          if(chosen===null)return;
+          const year=Number(chosen);
+          if(!Number.isInteger(year)||year<1900||year>2200){pushToast('Укажите год от 1900 до 2200');return;}
+          const destination=window.prompt(t.importDestination,'1')?.trim();
+          if(destination!=='1' && destination!=='2')return;
+          const token=state.token as string;
+          const preview=await uploadResourcePlan(file,year,token,undefined,destination==='1');
+          const {projects,employees,assignments}=preview.counts;
+          if(!window.confirm(`Импорт на ${year} год · ${destination==='1'?'новая компания':'текущий план'}\nПроектов ${projects}, сотрудников ${employees}, назначений ${assignments}. Применить?`))return;
+          const result=await uploadResourcePlan(file,year,token,preview.digest,destination==='1');
+          await handleSwitchProjectSpace(result.workspaceId!);
+          applied=true;
+          return;
+        }
+
         let selectedSheetName = sheets[0];
         if (sheets.length > 1) {
           const preferredCandidateIndex = sheets.findIndex((sheet) => {
@@ -334,11 +468,12 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
         );
         if (!confirmed) return;
 
-        await api.applyCompanyXlsxImport(file, state.token as string, selectedSheetName);
+        const destination = window.prompt(t.importDestination, '1')?.trim();
+        if (destination !== '1' && destination !== '2') return;
+        const result = await api.applyCompanyXlsxImport(file, state.token as string, selectedSheetName,
+          destination === '2' ? state.currentWorkspaceId : undefined, preview.digest);
+        await handleSwitchProjectSpace(result.workspace.id);
         applied = true;
-        await refreshData(state.token as string, state.selectedYear);
-        await loadMyCompanies(state.token as string);
-        await loadMyProjects(state.token as string);
       },
       fallbackMessage: t.uiImportCompanyXlsxFailed,
       errorText,
@@ -360,9 +495,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.deleteCompany(companyId, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiDeleteCompanyFailed,
       errorText,
@@ -377,16 +510,17 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     return false;
   }
 
-  async function handleSwitchProjectSpace(projectId: string) {
+  async function handleSwitchProjectSpace(projectId: string, previewYear?: number) {
     if (!state.token) return;
 
     await runWithErrorToast({
       operation: async () => {
+        const sequence = ++switchSequence.current;
         const result = await api.switchProjectSpace(projectId, state.token as string);
+        if (sequence !== switchSequence.current) return;
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        if (previewYear !== undefined) state.setSelectedYear(previewYear);
+        await loadSession(result.accessToken, previewYear);
       },
       fallbackMessage: t.uiSwitchProjectSpaceFailed,
       errorText,
@@ -428,9 +562,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       operation: async () => {
         const result = await api.deleteProjectSpace(projectId, state.token as string);
         applyAuthSession(result);
-        await refreshData(result.accessToken, state.selectedYear);
-        await loadMyCompanies(result.accessToken);
-        await loadMyProjects(result.accessToken);
+        await loadSession(result.accessToken);
       },
       fallbackMessage: t.uiDeleteProjectSpaceFailed,
       errorText,
@@ -609,6 +741,8 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       }
     }
 
+    saveView(null);
+    setApiSession(null);
     state.setToken(null);
     state.setCurrentUserRole(null);
     state.setCurrentUserId('');
@@ -670,27 +804,14 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
       return;
     }
 
-    // projo-specific identity/workspace context comes from projo API, not from auth service.
-    state.setToken(tokenResult.token);
-
-    const me = await runWithErrorToast({
-      operation: () => api.getMe(tokenResult.token as string),
+    const session = await runWithErrorToast({
+      operation: () => api.bindSession(tokenResult.token as string),
       fallbackMessage: t.uiLoginFailed,
       errorText,
       pushToast,
     });
-
-    if (me) {
-      state.setCurrentUserId(me.id);
-      state.setCurrentUserEmail(me.email);
-      state.setCurrentUserFullName(me.fullName);
-      state.setCurrentUserRole(me.workspaceRole ?? me.role);
-      state.setCurrentWorkspaceId(me.workspaceId ?? '');
-    }
-
-    await refreshData(tokenResult.token, state.selectedYear);
-    await loadMyCompanies(tokenResult.token);
-    await loadMyProjects(tokenResult.token);
+    if (!session) return;
+    await finishLogin(session);
   }
 
   function handleOauthLoginGoogle() {
@@ -707,6 +828,7 @@ export function createAuthHandlers({ state, t, errorText, pushToast, refreshData
     handleOauthLoginGoogle,
     handleOauthLoginYandex,
     bootstrapSsoSession,
+    acceptPendingInvitation,
     loadMyProjects,
     loadMyCompanies,
     handleCreateCompany,

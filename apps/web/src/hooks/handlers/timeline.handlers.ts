@@ -2,12 +2,6 @@ import { api } from '../../api/client';
 import { HandlerDeps } from './handler-deps';
 import { runWithErrorToast } from './handler-utils';
 
-function shiftIsoDateByDays(value: string, days: number) {
-  const date = new Date(value);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString();
-}
-
 export function createTimelineHandlers({
   state,
   t,
@@ -31,8 +25,7 @@ export function createTimelineHandlers({
     projectId: string,
     nextStartIso: string,
     nextEndIso: string,
-    shiftDays: number,
-    mode: 'move' | 'resize-start' | 'resize-end',
+    shiftAssignments: boolean,
   ) {
     if (!state.token) return;
 
@@ -43,25 +36,10 @@ export function createTimelineHandlers({
           {
             startDate: nextStartIso,
             endDate: nextEndIso,
+            shiftAssignments,
           },
-          state.token as string,
+          state.token as string, state.timeline.find(item=>item.id===projectId)?.version ?? 0,
         );
-
-        if (mode !== 'resize-end' && shiftDays !== 0) {
-          const projectAssignments = state.assignments.filter((assignment) => assignment.projectId === projectId);
-          await Promise.all(
-            projectAssignments.map((assignment) =>
-              api.updateAssignment(
-                assignment.id,
-                {
-                  assignmentStartDate: shiftIsoDateByDays(assignment.assignmentStartDate, shiftDays),
-                  assignmentEndDate: shiftIsoDateByDays(assignment.assignmentEndDate, shiftDays),
-                },
-                state.token as string,
-              ),
-            ),
-          );
-        }
 
         await refreshData(state.token as string, state.selectedYear, projectId);
       },

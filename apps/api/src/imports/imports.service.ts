@@ -1,10 +1,11 @@
-import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { record } from "../collaboration/write";
+import { ConflictException, BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
-import ExcelJS from 'exceljs';
+import ExcelJS from 'devextreme-exceljs-fork';
 import { ErrorCode } from '../common/error-codes';
 import { getAverageAssignmentLoadPercent, startOfUtcDay } from '../common/load-profile.utils';
 import { PrismaService } from '../common/prisma.service';
-import { UsersService } from '../users/users.service';
+import { createHash } from 'node:crypto';
 
 type ImportIssue = {
   sheet: string;
@@ -67,61 +68,6 @@ type SheetsResponse = {
   sheets: string[];
 };
 
-type AiAssistantResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  answer: string;
-};
-
-type AiNormalizedAssignment = {
-  projectName: string;
-  employeeName: string;
-  monthlyPercent: Record<string, number>;
-};
-
-type AiNormalizeResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: AiNormalizedAssignment[];
-  };
-  fileName: string;
-  mimeType: string;
-  fileBase64: string;
-  preview: PreviewResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
-};
-
-type AiNormalizeApplyResponse = {
-  provider: string;
-  model: string;
-  sheetName: string | null;
-  normalized: {
-    assignments: AiNormalizedAssignment[];
-  };
-  preview: PreviewResponse;
-  apply: ApplyResponse;
-  attempts: {
-    used: number;
-    max: number;
-  };
-  llmRaw: {
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  };
-};
-
 type HeaderDetection = {
   row: number;
   monthColumns: Array<{ col: number; monthStart: Date }>;
@@ -135,7 +81,7 @@ const IMPORT_ROLE_NAME = 'IMPORTED_MEMBER';
 export class ImportsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly usersService: UsersService,
+
   ) {}
 
   private collapseWhitespace(value: string) {
@@ -429,597 +375,35 @@ export class ImportsService {
     return found ?? null;
   }
 
-  private normalizeAiText(value: unknown): string {
-    if (typeof value === 'string') {
-      return value.trim();
-    }
-    if (Array.isArray(value)) {
-      return value
-        .map((item) => {
-          if (typeof item === 'string') return item;
-          if (item && typeof item === 'object' && 'text' in item && typeof (item as { text?: unknown }).text === 'string') {
-            return (item as { text: string }).text;
-          }
-          return '';
-        })
-        .join('\n')
-        .trim();
-    }
-    return '';
-  }
-
-  private async buildWorksheetContext(fileBuffer?: Buffer, requestedSheetName?: string): Promise<{ sheetName: string | null; context: string | null }> {
-    if (!fileBuffer || fileBuffer.length === 0) {
-      return { sheetName: null, context: null };
-    }
-
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(fileBuffer as any);
-    const worksheet = this.resolveWorksheet(workbook, requestedSheetName);
-    if (!worksheet) {
-      throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
-    }
-
-    const maxRows = Math.min(worksheet.rowCount || 0, 120);
-    const lines: string[] = [];
-
-    for (let rowNumber = 1; rowNumber <= maxRows; rowNumber += 1) {
-      const row = worksheet.getRow(rowNumber);
-      const maxCols = Math.min(Math.max(row.cellCount, row.actualCellCount, 1), 28);
-      const cells: string[] = [];
-
-      for (let col = 1; col <= maxCols; col += 1) {
-        cells.push(this.cellToString(row.getCell(col).value));
-      }
-
-      while (cells.length > 0 && !cells[cells.length - 1]) {
-        cells.pop();
-      }
-
-      if (cells.length === 0) {
-        continue;
-      }
-
-      lines.push(`${rowNumber}: ${cells.join('\t')}`);
-      if (lines.join('\n').length > 12_000) {
-        break;
-      }
-    }
-
-    return {
-      sheetName: worksheet.name,
-      context: lines.length > 0 ? lines.join('\n') : null,
-    };
-  }
-
-  private formatImportIssues(issues: ImportIssue[], limit = 6): string {
-    if (issues.length === 0) {
-      return 'нет';
-    }
-
-    const lines = issues.slice(0, limit).map((issue) => `${issue.sheet}!${issue.col}${issue.row}: ${issue.message}`);
-    if (issues.length > limit) {
-      lines.push(`... и ещё ${issues.length - limit}`);
-    }
-    return lines.join('\n');
-  }
-
-  private extractJsonPayload(raw: string): unknown {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-
-    const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu);
-    const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
-
-    try {
-      return JSON.parse(candidate);
-    } catch {
-      const first = candidate.indexOf('{');
-      const last = candidate.lastIndexOf('}');
-      if (first >= 0 && last > first) {
-        const sliced = candidate.slice(first, last + 1);
-        try {
-          return JSON.parse(sliced);
-        } catch {
-          const salvaged = this.salvageAssignmentsJson(candidate);
-          if (salvaged) {
-            return salvaged;
-          }
-          throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-        }
-      }
-      const salvaged = this.salvageAssignmentsJson(candidate);
-      if (salvaged) {
-        return salvaged;
-      }
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-  }
-
-  private salvageAssignmentsJson(raw: string): unknown | null {
-    const assignmentsKeyIndex = raw.indexOf('"assignments"');
-    if (assignmentsKeyIndex < 0) return null;
-
-    const arrayStart = raw.indexOf('[', assignmentsKeyIndex);
-    if (arrayStart < 0) return null;
-
-    const objects: string[] = [];
-    let inString = false;
-    let escaped = false;
-    let depth = 0;
-    let objectStart = -1;
-
-    for (let index = arrayStart + 1; index < raw.length; index += 1) {
-      const char = raw[index];
-
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (char === '\\') {
-          escaped = true;
-          continue;
-        }
-        if (char === '"') {
-          inString = false;
-        }
-        continue;
-      }
-
-      if (char === '"') {
-        inString = true;
-        continue;
-      }
-
-      if (char === '{') {
-        if (depth === 0) {
-          objectStart = index;
-        }
-        depth += 1;
-        continue;
-      }
-
-      if (char === '}') {
-        if (depth > 0) {
-          depth -= 1;
-          if (depth === 0 && objectStart >= 0) {
-            objects.push(raw.slice(objectStart, index + 1));
-            objectStart = -1;
-          }
-        }
-        continue;
-      }
-    }
-
-    if (objects.length === 0) return null;
-
-    const reconstructed = `{"assignments":[${objects.join(',')}]} `;
-    try {
-      return JSON.parse(reconstructed);
-    } catch {
-      return null;
-    }
-  }
-
-  private isLikelyTruncatedJson(raw: string): boolean {
-    const trimmed = raw.trim();
-    if (!trimmed) return true;
-    if (!trimmed.endsWith('}')) return true;
-
-    let inString = false;
-    let escaped = false;
-    let balance = 0;
-
-    for (let index = 0; index < trimmed.length; index += 1) {
-      const char = trimmed[index];
-
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (char === '\\') {
-          escaped = true;
-          continue;
-        }
-        if (char === '"') {
-          inString = false;
-        }
-        continue;
-      }
-
-      if (char === '"') {
-        inString = true;
-        continue;
-      }
-
-      if (char === '{') balance += 1;
-      if (char === '}') balance -= 1;
-      if (balance < 0) return true;
-    }
-
-    return balance !== 0;
-  }
-
-  private normalizeAiAssignments(payload: unknown): AiNormalizedAssignment[] {
-    if (!payload || typeof payload !== 'object') {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    const rawAssignments = (payload as { assignments?: unknown }).assignments;
-    if (!Array.isArray(rawAssignments)) {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    const assignments: AiNormalizedAssignment[] = [];
-
-    for (const row of rawAssignments) {
-      if (!row || typeof row !== 'object') continue;
-
-      const projectName = this.collapseWhitespace(String((row as { projectName?: unknown }).projectName ?? ''));
-      const employeeName = this.collapseWhitespace(String((row as { employeeName?: unknown }).employeeName ?? ''));
-      const monthlyPercentRaw = (row as { monthlyPercent?: unknown }).monthlyPercent;
-
-      if (!projectName || !employeeName || !monthlyPercentRaw || typeof monthlyPercentRaw !== 'object') continue;
-
-      const monthlyPercent: Record<string, number> = {};
-      for (const [monthKey, value] of Object.entries(monthlyPercentRaw as Record<string, unknown>)) {
-        const monthMatch = monthKey.match(/^(20\d{2})-(0[1-9]|1[0-2])$/u);
-        if (!monthMatch) continue;
-
-        const parsed = Number(value);
-        if (!Number.isFinite(parsed)) continue;
-        if (parsed < 0 || parsed > 100) continue;
-        monthlyPercent[monthKey] = Number(parsed.toFixed(2));
-      }
-
-      if (Object.keys(monthlyPercent).length === 0) continue;
-      assignments.push({ projectName, employeeName, monthlyPercent });
-    }
-
-    if (assignments.length === 0) {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    return assignments;
-  }
-
-  private buildCanonicalWorkbook(assignments: AiNormalizedAssignment[]): Promise<Buffer> {
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('Задействования');
-
-    const allMonths = new Set<string>();
-    for (const assignment of assignments) {
-      for (const monthKey of Object.keys(assignment.monthlyPercent)) {
-        allMonths.add(monthKey);
-      }
-    }
-
-    const sortedMonths = Array.from(allMonths).sort();
-    const year = sortedMonths.length > 0 ? Number(sortedMonths[0].slice(0, 4)) : new Date().getUTCFullYear();
-    const months = sortedMonths.length >= 6
-      ? sortedMonths
-      : Array.from({ length: 12 }, (_, month) => `${year}-${String(month + 1).padStart(2, '0')}`);
-
-    const ruMonths = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
-
-    const header = ['Проект', 'Сотрудник', ...months.map((monthKey) => {
-      const monthIndex = Number(monthKey.slice(5, 7)) - 1;
-      const monthName = ruMonths[monthIndex] ?? monthKey;
-      return `${monthName} ${monthKey.slice(0, 4)}`;
-    })];
-
-    worksheet.addRow(header);
-
-    for (const assignment of assignments) {
-      const row = [
-        assignment.projectName,
-        assignment.employeeName,
-        ...months.map((monthKey) => assignment.monthlyPercent[monthKey] ?? 0),
-      ];
-      worksheet.addRow(row);
-    }
-
-    return workbook.xlsx.writeBuffer().then((buffer) => Buffer.from(buffer));
-  }
-
-  private convertAiAssignmentsToParsedImport(assignments: AiNormalizedAssignment[]): ParsedImport {
-    const byPair = new Map<string, ParsedAssignment>();
-
-    for (const assignment of assignments) {
-      const monthValues = Object.entries(assignment.monthlyPercent)
-        .map(([monthKey, value]) => ({
-          monthStart: new Date(Date.UTC(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7)) - 1, 1)),
-          value: Number(value),
-        }))
-        .sort((left, right) => left.monthStart.getTime() - right.monthStart.getTime());
-
-      if (monthValues.length === 0) continue;
-
-      const pairKey = `${this.normalizeName(assignment.projectName)}::${this.normalizeName(assignment.employeeName)}`;
-      byPair.set(pairKey, {
-        projectName: assignment.projectName,
-        employeeName: assignment.employeeName,
-        monthValues,
-      });
-    }
-
-    const parsedAssignments = Array.from(byPair.values());
-    const projects = Array.from(new Set(parsedAssignments.map((item) => item.projectName)));
-    const employees = Array.from(new Set(parsedAssignments.map((item) => this.collapseWhitespace(item.employeeName))));
-    const monthStarts = parsedAssignments.flatMap((item) => item.monthValues.map((entry) => entry.monthStart.getTime()));
-
-    return {
-      monthRange: {
-        from: monthStarts.length > 0 ? new Date(Math.min(...monthStarts)).toISOString().slice(0, 10) : null,
-        to: monthStarts.length > 0 ? new Date(Math.max(...monthStarts)).toISOString().slice(0, 10) : null,
-      },
-      assignments: parsedAssignments,
-      projects,
-      employees,
-      errors: [],
-      warnings: [],
-    };
-  }
-
-  private async requestAiNormalizedAssignments(
-    message: string,
-    requestedSheetName?: string,
-    fileBuffer?: Buffer,
-  ): Promise<{
-    provider: string;
-    model: string;
-    sheetName: string | null;
-    assignments: AiNormalizedAssignment[];
-    attempts: {
-      used: number;
-      max: number;
-    };
-    rawAttempts: Array<{
-      attempt: number;
-      model: string;
-      content: string;
-    }>;
-  }> {
-    const apiKey = process.env.LLM_API_KEY?.trim();
-    if (!apiKey) {
-      throw new BadRequestException(ErrorCode.LLM_NOT_CONFIGURED);
-    }
-
-    const provider = process.env.LLM_PROVIDER?.trim() || 'openrouter';
-    const apiUrl = process.env.LLM_API_URL?.trim() || 'https://openrouter.ai/api/v1/chat/completions';
-    const model = process.env.LLM_MODEL?.trim() || 'meta-llama/llama-3.1-8b-instruct:free';
-    const { sheetName, context } = await this.buildWorksheetContext(fileBuffer, requestedSheetName);
-
-    const promptParts = [
-      'Преобразуй входные данные в каноничный формат импорта Projo.',
-      'Верни ТОЛЬКО JSON-объект формата {"assignments":[{"projectName":"...","employeeName":"...","monthlyPercent":{"YYYY-MM":number}}]}',
-      'Ограничения: percent 0..100, month key строго YYYY-MM, без комментариев и markdown.',
-      'Пример валидного ответа:',
-      '{"assignments":[{"projectName":"Template Project","employeeName":"Template Employee","monthlyPercent":{"2026-01":50,"2026-02":75}}]}',
-      `Комментарий пользователя: ${message}`,
-    ];
-    if (sheetName && context) {
-      promptParts.push(`Лист: ${sheetName}`);
-      promptParts.push('Табличные данные:');
-      promptParts.push(context);
-    }
-
-    const requestContent = async (
-      messages: Array<{ role: 'system' | 'user'; content: string }>,
-      options?: {
-        maxTokens?: number;
-        modelName?: string;
-        useJsonObjectFormat?: boolean;
-      },
-    ): Promise<string> => {
-      const maxTokens = options?.maxTokens ?? 4096;
-      const modelName = options?.modelName ?? model;
-      const useJsonObjectFormat = options?.useJsonObjectFormat ?? true;
-
-      const body: Record<string, unknown> = {
-        model: modelName,
-        temperature: 0,
-        max_tokens: maxTokens,
-        messages,
-      };
-      if (useJsonObjectFormat) {
-        body.response_format = { type: 'json_object' };
-      }
-
-      let response: Response;
-      try {
-        response = await fetch(apiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify(body),
-        });
-      } catch {
-        throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-      }
-
-      if (!response.ok) {
-        throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-      }
-
-      const payload = (await response.json()) as {
-        choices?: Array<{
-          message?: {
-            content?: unknown;
-          };
-        }>;
-      };
-      const content = this.normalizeAiText(payload.choices?.[0]?.message?.content);
-      if (!content) {
-        throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-      }
-      return content;
-    };
-
-    const systemPrompt =
-      'Ты конвертер форматов для импорта. Возвращай только JSON без пояснений и только в заданной схеме.';
-    const maxAttempts = 2;
-    const fallbackModel = process.env.LLM_FALLBACK_MODEL?.trim() || model;
-    let usedAttempts = 0;
-    let selectedModel = model;
-    let assignments: AiNormalizedAssignment[] | null = null;
-    let bestAssignments: AiNormalizedAssignment[] | null = null;
-    let bestModel = model;
-    const rawAttempts: Array<{ attempt: number; model: string; content: string }> = [];
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      const isRetry = attempt > 1;
-      usedAttempts = attempt;
-      selectedModel = isRetry ? fallbackModel : model;
-
-      const retryPrompt = isRetry
-        ? [
-            ...promptParts,
-            'Предыдущая попытка не удалась.',
-            'Сгенерируй заново компактный валидный JSON строго по схеме:',
-            '{"assignments":[{"projectName":"...","employeeName":"...","monthlyPercent":{"YYYY-MM":number}}]}',
-            'Только JSON-объект, без markdown и без пояснений.',
-          ].join('\n\n')
-        : promptParts.join('\n\n');
-
-      try {
-        const content = await requestContent(
-          [
-            {
-              role: 'system',
-              content: systemPrompt,
-            },
-            {
-              role: 'user',
-              content: retryPrompt,
-            },
-          ],
-          {
-            maxTokens: isRetry ? 12_000 : 4096,
-            modelName: selectedModel,
-            useJsonObjectFormat: !isRetry,
-          },
-        );
-
-        rawAttempts.push({
-          attempt,
-          model: selectedModel,
-          content,
-        });
-
-        const parsedJson = this.extractJsonPayload(content);
-        const normalized = this.normalizeAiAssignments(parsedJson);
-        if (!bestAssignments || normalized.length > bestAssignments.length) {
-          bestAssignments = normalized;
-          bestModel = selectedModel;
-        }
-
-        const truncated = this.isLikelyTruncatedJson(content);
-        if (truncated && attempt < maxAttempts) {
-          continue;
-        }
-
-        assignments = normalized;
-        break;
-      } catch {
-        if (attempt === maxAttempts) {
-          if (bestAssignments) {
-            assignments = bestAssignments;
-            selectedModel = bestModel;
-            break;
-          }
-          throw new BadGatewayException({
-            message: ErrorCode.LLM_REQUEST_FAILED,
-            llmRaw: this.buildLlmRawDownload(rawAttempts),
-          });
-        }
-      }
-    }
-
-    if (!assignments) {
-      if (bestAssignments) {
-        assignments = bestAssignments;
-        selectedModel = bestModel;
-      } else {
-        throw new BadGatewayException({
-          message: ErrorCode.LLM_REQUEST_FAILED,
-          llmRaw: this.buildLlmRawDownload(rawAttempts),
-        });
-      }
-    }
-
-    if (!assignments) {
-      throw new BadGatewayException({
-        message: ErrorCode.LLM_REQUEST_FAILED,
-        llmRaw: this.buildLlmRawDownload(rawAttempts),
-      });
-    }
-
-    return {
-      provider,
-      model: selectedModel,
-      sheetName,
-      assignments,
-      attempts: {
-        used: usedAttempts,
-        max: maxAttempts,
-      },
-      rawAttempts,
-    };
-  }
-
-  private buildLlmRawDownload(rawAttempts: Array<{ attempt: number; model: string; content: string }>) {
-    const body = rawAttempts
-      .map((item) => [`# Attempt ${item.attempt}`, `model: ${item.model}`, '', item.content].join('\n'))
-      .join('\n\n-----\n\n');
-
-    return {
-      fileName: `llm-raw-response-${Date.now()}.txt`,
-      mimeType: 'text/plain; charset=utf-8',
-      fileBase64: Buffer.from(body || 'No LLM response body', 'utf-8').toString('base64'),
-    };
-  }
-
-  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport): Promise<ApplyResponse> {
+  private async applyParsedCompanyImport(userId: string, parsed: ParsedImport, targetId?: string, requestIdentity?: string, expected?: string): Promise<ApplyResponse> {
     if (parsed.errors.length > 0) {
       throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
     }
 
-    const companyName = this.buildTimestampedName(COMPANY_IMPORT_PREFIX);
-    const workspaceName = this.buildTimestampedName(WORKSPACE_IMPORT_PREFIX);
-
-    const company = await this.usersService.createCompany(userId, companyName);
-    if (!company) {
-      throw new BadRequestException(ErrorCode.AUTH_COMPANY_ACCESS_DENIED);
-    }
-
-    await this.usersService.createProjectSpace(userId, workspaceName);
-
-    const context = await this.usersService.resolveAuthContextByUserId(userId);
-    if (!context) {
-      throw new NotFoundException(ErrorCode.AUTH_USER_NOT_FOUND);
-    }
-
-    const workspace = await this.prisma.workspace.findUnique({
-      where: { id: context.workspaceId },
-      select: {
-        id: true,
-        name: true,
-        companyId: true,
-      },
-    });
-
-    if (!workspace || !workspace.companyId) {
-      throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
-    }
-
-    const created = await this.prisma.$transaction(async (tx) => {
-      const companyId = workspace.companyId as string;
-
+    const key = createHash('sha256').update(JSON.stringify([userId, targetId ?? null, requestIdentity ?? parsed.assignments])).digest('hex');
+    return this.prisma.$transaction(async tx => {
+      // Serialize retries and concurrent merges into the same plan.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${targetId ?? key}, 0))`;
+      if (targetId) await tx.$queryRaw`SELECT id FROM "Workspace" WHERE id = ${targetId} FOR UPDATE`;
+      const target = targetId ? await tx.workspace.findFirst({
+        where: { id: targetId, members: { some: { userId, role: AppRole.ADMIN } } },
+        include: { company: true },
+      }) : null;
+      if (targetId && !target?.company) throw new ForbiddenException(ErrorCode.AUTH_PROJECT_ACCESS_DENIED);
+      const prior = await tx.importReceipt.findUnique({ where: { key } });
+      if (prior) return prior.result as unknown as ApplyResponse;
+      if (target && expected !== this.previewKey(requestIdentity!, target.id, target.planRevision))
+        throw new ConflictException('План или файл изменился. Повторите предпросмотр.');
+      const company = target?.company ?? await tx.company.create({
+        data: { ownerUserId: userId, name: this.buildTimestampedName(COMPANY_IMPORT_PREFIX) },
+      });
+      const companyId = company.id;
+      const workspace = target ?? await tx.workspace.create({
+        data: {
+          name: this.buildTimestampedName(WORKSPACE_IMPORT_PREFIX), ownerUserId: userId, companyId,
+          members: { create: { userId, role: AppRole.ADMIN } },
+        },
+      });
       const role =
         (await tx.role.findFirst({
           where: {
@@ -1038,9 +422,15 @@ export class ImportsService {
           select: { id: true },
         }));
 
+      const existingEmployees = target ? await tx.employee.findMany({
+        where: { workspace: { companyId } }, select: { id: true, fullName: true },
+      }) : [];
       const employeeIdByName = new Map<string, string>();
       for (const employeeName of parsed.employees) {
-        const createdEmployee = await tx.employee.create({
+        if (employeeIdByName.has(this.normalizeName(employeeName))) continue;
+        const matches = existingEmployees.filter(e => this.normalizeName(e.fullName) === this.normalizeName(employeeName));
+        if (matches.length > 1) throw new BadRequestException('Ambiguous employee: ' + employeeName);
+        const createdEmployee = matches[0] ?? await tx.employee.create({
           data: {
             workspaceId: workspace.id,
             fullName: employeeName,
@@ -1060,7 +450,10 @@ export class ImportsService {
       }
 
       const projectIdByName = new Map<string, string>();
-      const usedCodes = new Set<string>();
+      const existingProjects = target ? await tx.project.findMany({
+        where: { workspaceId: workspace.id }, select: { id: true, code: true, name: true, startDate: true, endDate: true },
+      }) : [];
+      const usedCodes = new Set(existingProjects.map(project => project.code));
       for (const [projectNameKey, projectAssignments] of assignmentsByProject.entries()) {
         const projectName = projectAssignments[0]?.projectName ?? 'Imported project';
 
@@ -1073,6 +466,17 @@ export class ImportsService {
         const projectStart = starts.length > 0 ? startOfUtcDay(new Date(Math.min(...starts))) : startOfUtcDay(new Date());
         const projectEnd = ends.length > 0 ? startOfUtcDay(new Date(Math.max(...ends))) : startOfUtcDay(new Date());
 
+        const matches = existingProjects.filter(p => this.normalizeName(p.name) === projectNameKey);
+        if (matches.length > 1) throw new BadRequestException('Ambiguous project: ' + projectName);
+        if (matches.length) {
+          const existing = matches[0];
+          await tx.project.update({ where: { id: existing.id }, data: {
+            startDate: projectStart < existing.startDate ? projectStart : existing.startDate,
+            endDate: projectEnd > existing.endDate ? projectEnd : existing.endDate,
+          } });
+          projectIdByName.set(projectNameKey, existing.id);
+          continue;
+        }
         const baseCode = this.slugProjectCode(projectName);
         let code = baseCode;
         let suffix = 1;
@@ -1103,7 +507,7 @@ export class ImportsService {
         const projectId = projectIdByName.get(this.normalizeName(assignment.projectName));
         const employeeId = employeeIdByName.get(this.normalizeName(assignment.employeeName));
         if (!projectId || !employeeId) {
-          continue;
+          throw new BadRequestException(ErrorCode.IMPORT_XLSX_INVALID);
         }
 
         const curve = this.buildAssignmentCurve(assignment.monthValues);
@@ -1122,43 +526,31 @@ export class ImportsService {
           },
         });
 
-        await tx.projectAssignment.create({
-          data: {
-            projectId,
-            employeeId,
-            assignmentStartDate: curve.assignmentStartDate,
-            assignmentEndDate: curve.assignmentEndDate,
-            allocationPercent: curve.allocationPercent,
-            loadProfile: curve.loadProfile as unknown as Prisma.InputJsonValue,
-          },
+        const existing = await tx.projectAssignment.findUnique({ where: { projectId_employeeId: { projectId, employeeId } } });
+        if (existing && (existing.assignmentStartDate < curve.assignmentStartDate || existing.assignmentEndDate > curve.assignmentEndDate)) {
+          throw new BadRequestException('Import would replace an assignment outside the selected period: ' + assignment.employeeName);
+        }
+        const values = {
+          assignmentStartDate: curve.assignmentStartDate, assignmentEndDate: curve.assignmentEndDate,
+          allocationPercent: curve.allocationPercent, loadProfile: curve.loadProfile as unknown as Prisma.InputJsonValue,
+        };
+        await tx.projectAssignment.upsert({
+          where: { projectId_employeeId: { projectId, employeeId } },
+          create: { projectId, employeeId, ...values }, update: values,
         });
         createdAssignments += 1;
       }
 
-      return {
-        projectsCount: projectIdByName.size,
-        employeesCount: employeeIdByName.size,
-        assignmentsCount: createdAssignments,
+      const result: ApplyResponse = {
+        company: { id: companyId, name: company.name },
+        workspace: { id: workspace.id, name: workspace.name },
+        counts: { projects: projectIdByName.size, employees: employeeIdByName.size, assignments: createdAssignments },
+        monthRange: parsed.monthRange, warnings: parsed.warnings,
       };
-    });
-
-    return {
-      company: {
-        id: company.id,
-        name: company.name,
-      },
-      workspace: {
-        id: workspace.id,
-        name: workspace.name,
-      },
-      counts: {
-        projects: created.projectsCount,
-        employees: created.employeesCount,
-        assignments: created.assignmentsCount,
-      },
-      monthRange: parsed.monthRange,
-      warnings: parsed.warnings,
-    };
+      await record(tx, { workspaceId: workspace.id, userId }, 'import.company', null, { assignments: parsed.assignments.length });
+      await tx.importReceipt.create({ data: { key, workspaceId: workspace.id, result: result as unknown as Prisma.InputJsonValue } });
+      return result;
+    }, { timeout: 120_000 });
   }
 
   private async parseCompanyWorkbook(fileBuffer: Buffer, requestedSheetName?: string): Promise<ParsedImport> {
@@ -1350,178 +742,42 @@ export class ImportsService {
     return { sheets };
   }
 
-  async askCompanyImportAssistant(
-    _userId: string,
-    message: string,
-    requestedSheetName?: string,
-    fileBuffer?: Buffer,
-  ): Promise<AiAssistantResponse> {
-    const apiKey = process.env.LLM_API_KEY?.trim();
-    if (!apiKey) {
-      throw new BadRequestException(ErrorCode.LLM_NOT_CONFIGURED);
-    }
+  private previewKey(identity: string, workspaceId: string, revision: number) {
+    return createHash('sha256')
+      .update(JSON.stringify([identity, workspaceId, revision]))
+      .digest('hex');
+  }
 
-    const provider = process.env.LLM_PROVIDER?.trim() || 'openrouter';
-    const apiUrl = process.env.LLM_API_URL?.trim() || 'https://openrouter.ai/api/v1/chat/completions';
-    const model = process.env.LLM_MODEL?.trim() || 'meta-llama/llama-3.1-8b-instruct:free';
-    const { sheetName, context } = await this.buildWorksheetContext(fileBuffer, requestedSheetName);
+  private identity(file: Buffer, sheet?: string) {
+    return createHash('sha256')
+      .update(file)
+      .update(JSON.stringify([sheet]))
+      .digest('hex');
+  }
 
-    let validationSummary = 'Валидация не выполнялась: файл не передан.';
-    if (fileBuffer && fileBuffer.length > 0) {
-      try {
-        const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-        validationSummary = [
-          `Ошибок: ${parsed.errors.length}`,
-          `Предупреждений: ${parsed.warnings.length}`,
-          `Проектов: ${parsed.projects.length}`,
-          `Сотрудников: ${parsed.employees.length}`,
-          `Назначений: ${parsed.assignments.length}`,
-          `Период: ${parsed.monthRange.from ?? '-'} .. ${parsed.monthRange.to ?? '-'}`,
-          `Ошибки (топ):\n${this.formatImportIssues(parsed.errors)}`,
-          `Предупреждения (топ):\n${this.formatImportIssues(parsed.warnings)}`,
-        ].join('\n');
-      } catch (error) {
-        if (error instanceof BadRequestException) {
-          validationSummary = `Валидация завершилась ошибкой: ${String(error.message)}`;
-        } else {
-          validationSummary = 'Валидация завершилась ошибкой: неизвестная ошибка.';
-        }
-      }
-    }
-
-    const promptParts = [
-      'Контекст: система Projo Planner, модуль импорта компании из XLSX.',
-      'Цель: дать конкретный ответ по этому листу, а не общие советы.',
-      'Правила импорта Projo: проценты по месяцам должны быть в диапазоне 0..100; сотрудник обязателен; проект должен быть указан до строк сотрудников.',
-      `Результат валидации Projo:\n${validationSummary}`,
-      `Вопрос пользователя: ${message}`,
-    ];
-
-    if (sheetName && context) {
-      promptParts.push(`Лист: ${sheetName}`);
-      promptParts.push('Данные листа (табличный текст):');
-      promptParts.push(context);
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Ты AI-ассистент импорта Projo. Отвечай только на русском, строго по данным листа и валидации. Не давай общих советов уровня "проверьте формат". Формат ответа: 1) Вердикт (можно/нельзя импортировать сейчас), 2) Конкретные причины (строка/колонка при наличии), 3) Что нажать в текущем UI следующим шагом.',
-            },
-            {
-              role: 'user',
-              content: promptParts.join('\n\n'),
-            },
-          ],
-        }),
-      });
-    } catch {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    if (!response.ok) {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    const payload = (await response.json()) as {
-      choices?: Array<{
-        message?: {
-          content?: unknown;
-        };
-      }>;
-    };
-
-    const answer = this.normalizeAiText(payload.choices?.[0]?.message?.content);
-    if (!answer) {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
+  async previewCompanyXlsx(workspaceId: string, fileBuffer: Buffer, requestedSheetName?: string) {
+    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
+    const ws = await this.prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
     return {
-      provider,
-      model,
-      sheetName,
-      answer,
+      ...this.buildPreviewResponse(parsed),
+      digest: this.previewKey(this.identity(fileBuffer, requestedSheetName), workspaceId, ws.planRevision),
     };
   }
 
-  async normalizeCompanyImportWithAi(
-    _userId: string,
-    message: string,
-    requestedSheetName?: string,
-    fileBuffer?: Buffer,
-  ): Promise<AiNormalizeResponse> {
-    const { provider, model, sheetName, assignments, attempts, rawAttempts } = await this.requestAiNormalizedAssignments(
-      message,
-      requestedSheetName,
-      fileBuffer,
-    );
-    const normalizedBuffer = await this.buildCanonicalWorkbook(assignments);
-
-    const preview = await this.previewCompanyXlsx(_userId, normalizedBuffer, 'Задействования');
-    if (preview.errors.length > 0) {
-      throw new BadGatewayException(ErrorCode.LLM_REQUEST_FAILED);
-    }
-
-    return {
-      provider,
-      model,
-      sheetName,
-      normalized: { assignments },
-      fileName: `normalized-import-${Date.now()}.xlsx`,
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      fileBase64: normalizedBuffer.toString('base64'),
-      preview,
-      attempts,
-      llmRaw: this.buildLlmRawDownload(rawAttempts),
-    };
-  }
-
-  async normalizeAndApplyCompanyImportWithAi(
+  async applyCompanyXlsx(
     userId: string,
-    message: string,
+    fileBuffer: Buffer,
     requestedSheetName?: string,
-    fileBuffer?: Buffer,
-  ): Promise<AiNormalizeApplyResponse> {
-    const { provider, model, sheetName, assignments, attempts, rawAttempts } = await this.requestAiNormalizedAssignments(
-      message,
-      requestedSheetName,
-      fileBuffer,
+    targetId?: string,
+    digest?: string,
+  ): Promise<ApplyResponse> {
+    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
+    return this.applyParsedCompanyImport(
+      userId,
+      parsed,
+      targetId,
+      this.identity(fileBuffer, requestedSheetName),
+      digest,
     );
-
-    const parsed = this.convertAiAssignmentsToParsedImport(assignments);
-    const apply = await this.applyParsedCompanyImport(userId, parsed);
-
-    return {
-      provider,
-      model,
-      sheetName,
-      normalized: { assignments },
-      preview: this.buildPreviewResponse(parsed),
-      apply,
-      attempts,
-      llmRaw: this.buildLlmRawDownload(rawAttempts),
-    };
-  }
-
-  async previewCompanyXlsx(_userId: string, fileBuffer: Buffer, requestedSheetName?: string): Promise<PreviewResponse> {
-    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-    return this.buildPreviewResponse(parsed);
-  }
-
-  async applyCompanyXlsx(userId: string, fileBuffer: Buffer, requestedSheetName?: string): Promise<ApplyResponse> {
-    const parsed = await this.parseCompanyWorkbook(fileBuffer, requestedSheetName);
-    return this.applyParsedCompanyImport(userId, parsed);
   }
 }

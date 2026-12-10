@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Employee, Role } from '../../pages/app-types';
 import { DepartmentItem, GradeItem, VacationItem } from '../../api/client';
-import { DEFAULT_FALLBACK_COLOR_HEX, DEFAULT_MUTED_BORDER_COLOR_HEX, DEFAULT_SURFACE_COLOR_HEX } from '../../constants/app.constants';
+import { DEFAULT_FALLBACK_COLOR_HEX } from '../../constants/app.constants';
 import { Icon } from '../Icon';
+import { TeamFilterTags } from './TeamFilterTags';
 
 type RoleStat = {
   roleName: string;
@@ -24,6 +25,7 @@ type PersonnelTabProps = {
   roleByName: Map<string, Role>;
   utilizationByEmployee: Record<string, number>;
   monthlyUtilizationByEmployee: Record<string, number[]>;
+  salaryCurrency: Record<string, string>;
   employeeSalaryById: Record<string, number>;
   toggleRoleFilter: (roleName: string) => void;
   clearRoleFilters: () => void;
@@ -49,6 +51,7 @@ export function PersonnelTab(props: PersonnelTabProps) {
     roleByName,
     utilizationByEmployee,
     monthlyUtilizationByEmployee,
+    salaryCurrency,
     employeeSalaryById,
     toggleRoleFilter,
     clearRoleFilters,
@@ -93,9 +96,6 @@ export function PersonnelTab(props: PersonnelTabProps) {
     selectedDepartment === 'all'
       ? departmentGroups
       : departmentGroups.filter(([department]) => department === selectedDepartment);
-  const hasActiveFilters = selectedRoleFilters.length > 0 || selectedDepartment !== 'all';
-  const compactFilterLabel = (value: string) => (value.length > 10 ? `${value.slice(0, 8)}…` : value);
-
   const clearAllFilters = () => {
     clearRoleFilters();
     setSelectedDepartment('all');
@@ -128,74 +128,16 @@ export function PersonnelTab(props: PersonnelTabProps) {
           </div>
         </div>
 
-        <div className="department-filter-row">
-          <div className="role-filter-panel" role="group" aria-label={t.selectDepartment}>
-            <button
-              type="button"
-              className={selectedDepartment === 'all' ? 'role-tag active' : 'role-tag'}
-              onClick={() => setSelectedDepartment('all')}
-              title={`${t.department}: ${t.clearFilter}`}
-              aria-label={`${t.department}: ${t.clearFilter}`}
-            >
-              <Icon name="building" />
-            </button>
-            {departmentGroups.map(([department, departmentEmployees]) => (
-              <button
-                type="button"
-                key={department}
-                className={selectedDepartment === department ? 'role-tag active' : 'role-tag'}
-                style={{
-                  borderColor: departmentColorByName.get(department) ?? DEFAULT_MUTED_BORDER_COLOR_HEX,
-                  background:
-                    selectedDepartment === department
-                      ? (departmentColorByName.get(department) ?? DEFAULT_MUTED_BORDER_COLOR_HEX)
-                      : DEFAULT_SURFACE_COLOR_HEX,
-                  color: selectedDepartment === department ? DEFAULT_SURFACE_COLOR_HEX : (departmentColorByName.get(department) ?? DEFAULT_FALLBACK_COLOR_HEX),
-                }}
-                onClick={() => setSelectedDepartment(department)}
-                title={`${department} (${departmentEmployees.length})`}
-                aria-label={`${department} (${departmentEmployees.length})`}
-              >
-                {compactFilterLabel(department)} ({departmentEmployees.length})
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="role-filter-panel">
-          {roleStats.map((tag) => {
-            const active = selectedRoleFilters.includes(tag.roleName);
-            return (
-              <button
-                type="button"
-                key={tag.roleName}
-                className={active ? 'role-tag active' : 'role-tag'}
-                style={{
-                  borderColor: tag.colorHex,
-                  background: active ? tag.colorHex : DEFAULT_SURFACE_COLOR_HEX,
-                  color: active ? DEFAULT_SURFACE_COLOR_HEX : tag.colorHex,
-                }}
-                onClick={() => toggleRoleFilter(tag.roleName)}
-                title={`${tag.roleName} (${tag.count})`}
-                aria-label={`${tag.roleName} (${tag.count})`}
-              >
-                <span className="dot" style={{ background: active ? DEFAULT_SURFACE_COLOR_HEX : tag.colorHex }} />
-                {tag.roleShortName} ({tag.count})
-              </button>
-            );
-          })}
-          {hasActiveFilters ? (
-            <button
-              type="button"
-              className="create-role-icon-btn team-icon-btn"
-              aria-label={t.clearFilter}
-              data-tooltip={t.clearFilter}
-              onClick={clearAllFilters}
-            >
-              <Icon name="refresh" />
-            </button>
-          ) : null}
-        </div>
+        <TeamFilterTags
+          t={t}
+          departments={departmentGroups.map(([name, staff]) => ({ id: name, name, count: staff.length, colorHex: departmentColorByName.get(name) }))}
+          roles={roleStats.map(tag => ({ id: tag.roleName, name: tag.roleName, shortName: tag.roleShortName, colorHex: tag.colorHex, count: tag.count }))}
+          department={selectedDepartment === 'all' ? null : selectedDepartment}
+          selectedRoles={selectedRoleFilters}
+          selectDepartment={id => setSelectedDepartment(id ?? 'all')}
+          toggleRole={toggleRoleFilter}
+          clear={clearAllFilters}
+        />
 
         {visibleDepartmentGroups.map(([department, departmentEmployees]) => (
           <section key={department}>
@@ -253,7 +195,7 @@ export function PersonnelTab(props: PersonnelTabProps) {
                       ) : null}
                     </span>
                     <span className="salary-line">
-                      {t.salaryPerMonth}: {salaryMonthly !== undefined ? `${salaryMonthly.toFixed(0)} ${t.currencyUSD}` : '—'}
+                      {t.salaryPerMonth}: {salaryMonthly !== undefined ? `${salaryMonthly.toLocaleString()} ${salaryCurrency[employee.id] ?? 'RUB'}` : '—'}
                     </span>
                     <span className="vacation-line">
                       {employeeVacations.length === 0

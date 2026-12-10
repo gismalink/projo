@@ -1,7 +1,8 @@
+import { WorkspaceAccessService } from './workspace-access.service';
 import { Injectable } from '@nestjs/common';
 import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { createAssignmentLoadPercentResolver, startOfUtcDay } from '../common/load-profile.utils';
+import { buildPlanPreview, selectPreviewYear } from './plan-preview';
 import { PrismaService } from '../common/prisma.service';
 
 type UserAuthContext = {
@@ -37,18 +38,6 @@ type CompanyMembershipItem = {
   ownerUserId: string;
 };
 
-type WorkspaceProjectStatsItem = {
-  workspaceId: string;
-  projectsCount: number;
-  totalAllocationPercent: number;
-  peakAllocationPercent: number;
-  monthlyLoadStats: Array<{
-    month: number;
-    avgAllocationPercent: number;
-    peakAllocationPercent: number;
-  }>;
-};
-
 type AdminUserOverviewItem = {
   userId: string;
   email: string;
@@ -76,7 +65,7 @@ const COMPANY_HOME_WORKSPACE_PREFIX = '__company_home__:';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly workspaceAccess: WorkspaceAccessService) {}
 
   private companyHomeWorkspaceName(companyId: string) {
     return `${COMPANY_HOME_WORKSPACE_PREFIX}${companyId}`;
@@ -434,177 +423,42 @@ export class UsersService {
     return Array.from(unique.values());
   }
 
-  async listWorkspaceProjectStats(workspaceIds: string[]): Promise<WorkspaceProjectStatsItem[]> {
-    if (workspaceIds.length === 0) return [];
-
+  async listWorkspaceProjectStats(workspaceIds: string[]) {
+    const ids = [...new Set(workspaceIds)];
+    if (!ids.length) return [];
+    const scope = { workspaceId: { in: ids } };
+    const [projects, employeeCounts] = await Promise.all([
+      this.prisma.project.findMany({
+        where: scope,
+        select: {
+          workspaceId: true, startDate: true, endDate: true,
+          assignments: { select: {
+            employeeId: true, allocationPercent: true, loadProfile: true, assignmentStartDate: true, assignmentEndDate: true,
+          } },
+        },
+      }),
+      this.prisma.employee.groupBy({ by: ['workspaceId'], where: scope, _count: { _all: true } }),
+    ]);
+    const projectsByWorkspace = new Map<string, typeof projects>(ids.map(id => [id, []]));
+    for (const project of projects) projectsByWorkspace.get(project.workspaceId)!.push(project);
     const currentYear = new Date().getUTCFullYear();
-    const yearStart = new Date(Date.UTC(currentYear, 0, 1));
-    const yearEnd = new Date(Date.UTC(currentYear, 11, 31));
-    const totalDaysInYear = Math.floor((yearEnd.getTime() - yearStart.getTime()) / 86_400_000) + 1;
-
+    const plans = Array.from(projectsByWorkspace, ([workspaceId, items]) => ({
+      workspaceId, items, year: selectPreviewYear(items, currentYear),
+    }));
+    const years = [...new Set(plans.map(plan => plan.year))];
     const calendarDays = await this.prisma.calendarDay.findMany({
-      where: {
-        date: {
-          gte: yearStart,
-          lte: yearEnd,
-        },
-      },
-      select: {
-        date: true,
-        isWorkingDay: true,
-      },
+      where: { OR: years.map(year => ({ date: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) } })) },
+      select: { date: true, isWorkingDay: true },
     });
-    const calendarWorkingDayByDateIso = new Map(
-      calendarDays.map((item) => [item.date.toISOString().slice(0, 10), item.isWorkingDay]),
-    );
-
-    const isLoadBearingDay = (date: Date) => {
-      const isoDate = date.toISOString().slice(0, 10);
-      const byCalendar = calendarWorkingDayByDateIso.get(isoDate);
-      if (typeof byCalendar === 'boolean') return byCalendar;
-      const weekDay = date.getUTCDay();
-      return weekDay !== 0 && weekDay !== 6;
-    };
-
-    const loadBearingDayByIndex = Array.from({ length: totalDaysInYear }, (_, dayIndex) => {
-      const currentDate = new Date(yearStart);
-      currentDate.setUTCDate(currentDate.getUTCDate() + dayIndex);
-      return isLoadBearingDay(currentDate);
-    });
-
-    const uniqueWorkspaceIds = Array.from(new Set(workspaceIds));
-    const projects = await this.prisma.project.findMany({
-      where: {
-        workspaceId: {
-          in: uniqueWorkspaceIds,
-        },
-      },
-      select: {
-        workspaceId: true,
-        assignments: {
-          select: {
-            employeeId: true,
-            allocationPercent: true,
-            loadProfile: true,
-            assignmentStartDate: true,
-            assignmentEndDate: true,
-          },
-        },
-      },
-    });
-
-    const employeeCounts = await this.prisma.employee.groupBy({
-      by: ['workspaceId'],
-      where: {
-        workspaceId: {
-          in: uniqueWorkspaceIds,
-        },
-      },
-      _count: {
-        _all: true,
-      },
-    });
-    const employeeCountByWorkspaceId = new Map(employeeCounts.map((item) => [item.workspaceId, item._count._all]));
-
-    const statsByWorkspaceId = new Map<string, WorkspaceProjectStatsItem>();
-    const rawDailyLoadByWorkspaceId = new Map<string, number[]>();
-    const assignedEmployeeIdsByWorkspaceId = new Map<string, Set<string>>();
-    for (const workspaceId of uniqueWorkspaceIds) {
-      statsByWorkspaceId.set(workspaceId, {
-        workspaceId,
-        projectsCount: 0,
-        totalAllocationPercent: 0,
-        peakAllocationPercent: 0,
-        monthlyLoadStats: Array.from({ length: 12 }, (_, index) => ({
-          month: index + 1,
-          avgAllocationPercent: 0,
-          peakAllocationPercent: 0,
-        })),
-      });
-      rawDailyLoadByWorkspaceId.set(workspaceId, Array.from({ length: totalDaysInYear }, () => 0));
-      assignedEmployeeIdsByWorkspaceId.set(workspaceId, new Set<string>());
-    }
-
-    for (const project of projects) {
-      const bucket = statsByWorkspaceId.get(project.workspaceId);
-      const rawDailyLoad = rawDailyLoadByWorkspaceId.get(project.workspaceId);
-      if (!bucket) continue;
-      if (!rawDailyLoad) continue;
-
-      bucket.projectsCount += 1;
-
-      for (const assignment of project.assignments) {
-        const assignedEmployeeIds = assignedEmployeeIdsByWorkspaceId.get(project.workspaceId);
-        assignedEmployeeIds?.add(assignment.employeeId);
-
-        const assignmentStart = startOfUtcDay(assignment.assignmentStartDate);
-        const assignmentEnd = startOfUtcDay(assignment.assignmentEndDate);
-        const effectiveStart = assignmentStart > yearStart ? assignmentStart : yearStart;
-        const effectiveEnd = assignmentEnd < yearEnd ? assignmentEnd : yearEnd;
-        if (effectiveEnd < effectiveStart) continue;
-
-        const resolveLoadPercent = createAssignmentLoadPercentResolver(assignment);
-        const startIndex = Math.max(0, Math.floor((effectiveStart.getTime() - yearStart.getTime()) / 86_400_000));
-        const endIndex = Math.min(totalDaysInYear - 1, Math.floor((effectiveEnd.getTime() - yearStart.getTime()) / 86_400_000));
-
-        for (let dayIndex = startIndex; dayIndex <= endIndex; dayIndex += 1) {
-          if (!loadBearingDayByIndex[dayIndex]) continue;
-
-          const currentDate = new Date(yearStart);
-          currentDate.setUTCDate(currentDate.getUTCDate() + dayIndex);
-          const loadPercent = resolveLoadPercent(currentDate);
-          if (!Number.isFinite(loadPercent) || loadPercent <= 0) continue;
-          rawDailyLoad[dayIndex] += loadPercent;
-        }
-      }
-    }
-
-    return Array.from(statsByWorkspaceId.values()).map((item) => ({
-      ...item,
-      ...(() => {
-        const rawDailyLoad = rawDailyLoadByWorkspaceId.get(item.workspaceId) ?? [];
-        const workspaceEmployeeCount = employeeCountByWorkspaceId.get(item.workspaceId) ?? 0;
-        const assignedEmployeeCount = assignedEmployeeIdsByWorkspaceId.get(item.workspaceId)?.size ?? 0;
-        const employeeCapacity = Math.max(1, workspaceEmployeeCount, assignedEmployeeCount);
-        const dailyUtilization = rawDailyLoad.map((value) => value / employeeCapacity);
-        const yearlyValues = dailyUtilization.filter((_, dayIndex) => loadBearingDayByIndex[dayIndex]);
-        const yearlyAvg = yearlyValues.length > 0 ? yearlyValues.reduce((sum, value) => sum + value, 0) / yearlyValues.length : 0;
-        const yearlyPeak = yearlyValues.length > 0 ? Math.max(...yearlyValues) : 0;
-
-        const monthlyLoadStats = Array.from({ length: 12 }, (_, monthIndex) => {
-          const monthStart = new Date(Date.UTC(currentYear, monthIndex, 1));
-          const nextMonthStart = new Date(Date.UTC(currentYear, monthIndex + 1, 1));
-          const startIndex = Math.max(0, Math.floor((monthStart.getTime() - yearStart.getTime()) / 86_400_000));
-          const endIndex = Math.max(
-            startIndex,
-            Math.min(totalDaysInYear, Math.floor((nextMonthStart.getTime() - yearStart.getTime()) / 86_400_000)),
-          );
-          const monthValues: number[] = [];
-          for (let dayIndex = startIndex; dayIndex < endIndex; dayIndex += 1) {
-            if (!loadBearingDayByIndex[dayIndex]) continue;
-            monthValues.push(dailyUtilization[dayIndex] ?? 0);
-          }
-          const monthAvg = monthValues.length > 0 ? monthValues.reduce((sum, value) => sum + value, 0) / monthValues.length : 0;
-          const monthPeak = monthValues.length > 0 ? Math.max(...monthValues) : 0;
-
-          return {
-            month: monthIndex + 1,
-            avgAllocationPercent: Number(monthAvg.toFixed(1)),
-            peakAllocationPercent: Number(monthPeak.toFixed(1)),
-          };
-        });
-
-        return {
-          totalAllocationPercent: Number(yearlyAvg.toFixed(1)),
-          peakAllocationPercent: Number(yearlyPeak.toFixed(1)),
-          monthlyLoadStats,
-        };
-      })(),
+    const calendar = new Map(calendarDays.map(day => [day.date.getTime(), day.isWorkingDay]));
+    const counts = new Map(employeeCounts.map(row => [row.workspaceId, row._count._all]));
+    return plans.map(({ workspaceId, items, year }) => ({
+      workspaceId, ...buildPlanPreview(items, year, counts.get(workspaceId) ?? 0, calendar),
     }));
   }
 
-  async listCompaniesForUser(userId: string): Promise<{ activeCompanyId: string; companies: CompanyMembershipItem[] }> {
-    const { workspaceId: activeWorkspaceId } = await this.ensureActiveWorkspaceForUser(userId);
+  async listCompaniesForUser(userId: string, requestedWorkspaceId?: string): Promise<{ activeCompanyId: string; companies: CompanyMembershipItem[] }> {
+    const activeWorkspaceId = requestedWorkspaceId ?? (await this.ensureActiveWorkspaceForUser(userId)).workspaceId;
 
     const memberships = await this.prisma.workspaceMember.findMany({
       where: { userId },
@@ -790,7 +644,7 @@ export class UsersService {
     };
   }
 
-  async createCompany(ownerUserId: string, name: string): Promise<{ id: string; name: string } | null> {
+  async createCompany(ownerUserId: string, name: string): Promise<{ id: string; name: string; workspaceId: string } | null> {
     const owner = await this.prisma.user.findUnique({
       where: { id: ownerUserId },
       select: { id: true },
@@ -825,7 +679,7 @@ export class UsersService {
         },
       });
 
-      return company;
+      return { ...company, workspaceId: workspace.id };
     });
 
     return created;
@@ -990,7 +844,7 @@ export class UsersService {
     return { workspaceId: created.id };
   }
 
-  async createProjectSpace(userId: string, name: string) {
+  async createProjectSpace(userId: string, name: string, requestedWorkspaceId?: string) {
     const trimmedName = name.trim();
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -1000,39 +854,17 @@ export class UsersService {
       },
     });
 
-    const companyId = user?.activeWorkspaceId
-      ? await this.ensureWorkspaceCompanyId(user.activeWorkspaceId)
+    const activeId = requestedWorkspaceId ?? user?.activeWorkspaceId;
+    const companyId = activeId
+      ? await this.ensureWorkspaceCompanyId(activeId)
       : await this.ensureOwnerCompanyId(userId, user?.fullName);
-    const workspace = await this.prisma.workspace.create({
-      data: {
-        name: trimmedName,
-        ownerUserId: userId,
-        companyId,
-      },
-    });
-
-    await this.prisma.workspaceMember.create({
-      data: {
-        workspaceId: workspace.id,
-        userId,
-        role: AppRole.ADMIN,
-      },
-    });
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        activeWorkspaceId: workspace.id,
-      },
-    });
-
-    return workspace;
+    return this.workspaceAccess.createPlan(userId, trimmedName, companyId);
   }
 
   async copyProjectSpace(ownerUserId: string, sourceWorkspaceId: string, name: string) {
     const sourceWorkspace = await this.prisma.workspace.findUnique({
       where: { id: sourceWorkspaceId },
-      select: { id: true, ownerUserId: true, companyId: true },
+      select: { id: true, ownerUserId: true, companyId: true, viewerFinancials: true },
     });
 
     if (!sourceWorkspace || sourceWorkspace.ownerUserId !== ownerUserId) {
@@ -1064,6 +896,7 @@ export class UsersService {
           name: name.trim(),
           ownerUserId,
           companyId: sourceCompanyId,
+          viewerFinancials: sourceWorkspace.viewerFinancials,
         },
         select: {
           id: true,
@@ -1100,6 +933,7 @@ export class UsersService {
         where: { workspaceId: sourceWorkspaceId },
         include: {
           members: true,
+          budgetLimits: true,
           assignments: true,
         },
       });
@@ -1113,6 +947,7 @@ export class UsersService {
             description: sourceProject.description,
             status: sourceProject.status,
             priority: sourceProject.priority,
+            budgetLimits: { create: sourceProject.budgetLimits.map(({year,amount}) => ({year,amount})) },
             startDate: sourceProject.startDate,
             endDate: sourceProject.endDate,
             links: sourceProject.links === null ? Prisma.JsonNull : (sourceProject.links as Prisma.InputJsonValue),
@@ -1178,6 +1013,7 @@ export class UsersService {
         select: {
           employeeId: true,
           roleId: true,
+          amountPerMonth: true,
           amountPerHour: true,
           currency: true,
           validFrom: true,
@@ -1191,6 +1027,7 @@ export class UsersService {
             workspaceId: copiedWorkspace.id,
             employeeId: rate.employeeId,
             roleId: rate.roleId,
+            amountPerMonth: rate.amountPerMonth,
             amountPerHour: rate.amountPerHour,
             currency: rate.currency,
             validFrom: rate.validFrom,
@@ -1485,38 +1322,15 @@ export class UsersService {
     return this.listProjectMembers(workspaceId);
   }
 
-  async switchActiveProjectSpace(userId: string, workspaceId: string) {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId,
-          userId,
-        },
-      },
-      select: {
-        workspaceId: true,
-      },
-    });
-
-    if (!membership) {
-      return null;
-    }
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { activeWorkspaceId: workspaceId },
-    });
-
-    return membership;
-  }
-
-  async resolveAuthContextByUserId(userId: string): Promise<UserAuthContext | null> {
+  async resolveAuthContextByUserId(userId: string, requestedWorkspaceId?: string): Promise<UserAuthContext | null> {
     const user = await this.findById(userId);
     if (!user) {
       return null;
     }
 
-    const { workspaceId, workspaceRole } = await this.ensureActiveWorkspaceForUser(user.id);
+    const { workspaceId, workspaceRole } = requestedWorkspaceId
+      ? await this.workspaceAccess.requireMembership(user.id, requestedWorkspaceId)
+      : await this.ensureActiveWorkspaceForUser(user.id);
 
     return {
       user,
@@ -1525,13 +1339,13 @@ export class UsersService {
     };
   }
 
-  async resolveAuthContextByEmail(email: string): Promise<UserAuthContext | null> {
+  async resolveAuthContextByEmail(email: string, workspaceId?: string): Promise<UserAuthContext | null> {
     const user = await this.findByEmail(email);
     if (!user) {
       return null;
     }
 
-    return this.resolveAuthContextByUserId(user.id);
+    return this.resolveAuthContextByUserId(user.id, workspaceId);
   }
 
   async updateProfile(userId: string, payload: { fullName: string }) {

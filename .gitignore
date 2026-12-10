@@ -11,7 +11,12 @@ dist
 build
 coverage
 *.log
+*.tsbuildinfo
 .DS_Store
 /apps/web/.vite
 /apps/web/dist
 /apps/api/dist
+
+# GitOps deployment markers are generated runtime state.
+.deploy/
+/backups/

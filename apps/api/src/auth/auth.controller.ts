@@ -1,8 +1,10 @@
 import { Body, Controller, Delete, Get, GoneException, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { ErrorCode } from '../common/error-codes';
+import { AcceptInvitationDto } from './dto/accept-invitation.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { CreateProjectSpaceDto } from './dto/create-project-space.dto';
@@ -57,16 +59,22 @@ export class AuthController {
     return this.authService.register(dto.email, dto.fullName, dto.password);
   }
 
+  @UseGuards(AuthGuard('jwt'))
+  @Post('session')
+  session(@Req() req: AuthenticatedRequest) {
+    return this.authService.bindSession(req.user.userId, req.user.workspaceId);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('me')
   me(@Req() req: AuthenticatedRequest) {
-    return this.authService.getMe(req.user.userId);
+    return this.authService.getMe(req.user.userId, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch('me')
   updateMe(@Req() req: AuthenticatedRequest, @Body() dto: UpdateMeDto) {
-    return this.authService.updateMe(req.user.userId, dto.fullName);
+    return this.authService.updateMe(req.user.userId, dto.fullName, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -78,7 +86,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('companies')
   getCompanies(@Req() req: AuthenticatedRequest) {
-    return this.authService.getMyCompanies(req.user.userId);
+    return this.authService.getMyCompanies(req.user.userId, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -112,13 +120,13 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Delete('companies/:companyId')
   deleteCompany(@Req() req: AuthenticatedRequest, @Param('companyId') companyId: string) {
-    return this.authService.deleteCompany(req.user.userId, companyId);
+    return this.authService.deleteCompany(req.user.userId, companyId, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('projects')
   createProject(@Req() req: AuthenticatedRequest, @Body() dto: CreateProjectSpaceDto) {
-    return this.authService.createProjectSpace(req.user.userId, dto.name);
+    return this.authService.createProjectSpace(req.user.userId, dto.name, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -140,7 +148,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Delete('projects/:projectId')
   deleteProject(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string) {
-    return this.authService.deleteProjectSpace(req.user.userId, projectId);
+    return this.authService.deleteProjectSpace(req.user.userId, projectId, req.user.workspaceId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -157,6 +165,22 @@ export class AuthController {
   @Get('projects/:projectId/members')
   getProjectMembers(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string) {
     return this.authService.getProjectMembers(req.user.userId, projectId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('projects/:projectId/invite-links')
+  createInviteLink(
+    @Req() req: AuthenticatedRequest,
+    @Param('projectId') projectId: string,
+    @Body() dto: UpdateProjectMemberPermissionDto,
+  ) {
+    return this.authService.createInviteLink(req.user.userId, projectId, dto.permission);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('invite-links/accept')
+  acceptInviteLink(@Req() req: AuthenticatedRequest, @Body() dto: AcceptInvitationDto) {
+    return this.authService.acceptInviteLink(req.user.userId, dto.code);
   }
 
   @UseGuards(JwtAuthGuard)

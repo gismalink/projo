@@ -1,5 +1,7 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { AdminOverviewResponse, ApiError, api, GradeItem, ProjectMemberItem } from '../api/client';
+import { saveView } from '../view-memory';
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AdminOverviewResponse, api, sessionIsCurrent, GradeItem, ProjectMemberItem } from '../api/client';
+import { captureInvitation, hasInvitation } from '../invite-link';
 import { ToastStack } from '../components/ToastStack';
 import { AccountModal } from '../components/modals/AccountModal';
 import { AuthGate } from '../components/modals/AuthGate';
@@ -28,12 +30,11 @@ function buildTimestampedName(prefix: string) {
 
 export function App() {
   const SUPER_ADMIN_EMAIL = 'gismalink@gmail.com';
-  const isAiImportEnabled = (import.meta.env.VITE_IMPORT_AI_ENABLED ?? 'true').toLowerCase() === 'true';
 
   const [lang, setLang] = useState<Lang>('ru');
   const [grades, setGrades] = useState<GradeItem[]>([]);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
-  const [isProjectHomeOpen, setIsProjectHomeOpen] = useState(false);
+  const [invited, setInvited] = useState(hasInvitation);
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [projectSettingsProjectId, setProjectSettingsProjectId] = useState('');
   const [projectSettingsNameDraft, setProjectSettingsNameDraft] = useState('');
@@ -56,19 +57,6 @@ export function App() {
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [adminOverview, setAdminOverview] = useState<AdminOverviewResponse | null>(null);
   const [isAdminOverviewLoading, setIsAdminOverviewLoading] = useState(false);
-  const [aiQuestion, setAiQuestion] = useState('');
-  const [aiAnswer, setAiAnswer] = useState('');
-  const [aiSourceFile, setAiSourceFile] = useState<File | null>(null);
-  const [aiSheetList, setAiSheetList] = useState<string[]>([]);
-  const [aiSelectedSheet, setAiSelectedSheet] = useState('');
-  const [isAiAsking, setIsAiAsking] = useState(false);
-  const [isAiNormalizing, setIsAiNormalizing] = useState(false);
-  const [aiNormalizeStatus, setAiNormalizeStatus] = useState('');
-  const [aiRawDownload, setAiRawDownload] = useState<{
-    fileName: string;
-    mimeType: string;
-    fileBase64: string;
-  } | null>(null);
   const t = TEXT[lang];
   const locale = LOCALE_BY_LANG[lang];
 
@@ -79,12 +67,67 @@ export function App() {
     errorText: ERROR_TEXT[lang],
   });
 
-  const previousTokenRef = useRef<string | null>(null);
-  const companyTabReturnRef = useRef<{ isProjectHomeOpen: boolean; activeTab: string } | null>(null);
+  const { isProjectHomeOpen, setIsProjectHomeOpen, resources, setResources, companyTabReturnRef } = app;
+
+  // Capture the last committed view, including the final scroll position on a hard reload.
+  useEffect(() => {
+    if (!app.token || app.restoringView) return;
+    const save = () => {
+      if (!app.token || !sessionIsCurrent(app.token)) return;
+      if (isProjectHomeOpen || !app.currentWorkspaceId) return saveView(null);
+      saveView({
+        userId: app.currentUserId,
+        workspaceId: app.currentWorkspaceId,
+        tab: app.activeTab,
+        resources,
+        year: app.selectedYear,
+        expanded: app.expandedProjectIds,
+        order: app.timelineOrder,
+        position: { ...app.planPosition.current, pageTop: window.scrollY },
+        fromHome: !!companyTabReturnRef.current?.isProjectHomeOpen,
+      });
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [app.token, app.restoringView, isProjectHomeOpen, app.currentUserId, app.currentWorkspaceId,
+    app.activeTab, resources, app.selectedYear, app.expandedProjectIds, app.timelineOrder, app.planPosition, companyTabReturnRef]);
+
+  useLayoutEffect(() => {
+    if (!app.restoringView && app.activeTab !== 'timeline' && app.planPosition.current.pageTop) {
+      window.scrollTo(0, app.planPosition.current.pageTop);
+      delete app.planPosition.current.pageTop;
+    }
+  }, [app.restoringView, app.activeTab, app.planPosition]);
+
+  const changePlanView = (nextResources: boolean) => {
+    if (resources === nextResources) return;
+    setResources(nextResources);
+    if (!nextResources && app.token) {
+      void app.refreshData(app.token, app.selectedYear).catch(error => app.pushToast(error.message));
+    }
+  };
+
+  const bootstrapping = useRef(false);
 
   useEffect(() => {
-    if (app.token) return;
-    void app.bootstrapSsoSession();
+    if (app.token || bootstrapping.current) return;
+    bootstrapping.current = true;
+    void app.bootstrapSsoSession().finally(() => { bootstrapping.current = false; });
+  }, [app.token]);
+
+  useEffect(() => {
+    const onInvite = () => {
+      captureInvitation();
+      if (!hasInvitation()) return;
+      if (app.token) {
+        setIsProjectSettingsOpen(false);
+        void app.acceptPendingInvitation(app.token);
+      } else {
+        setInvited(true);
+      }
+    };
+    window.addEventListener('hashchange', onInvite);
+    return () => window.removeEventListener('hashchange', onInvite);
   }, [app.token]);
 
   useEffect(() => {
@@ -121,21 +164,9 @@ export function App() {
       setIsCompanyModalOpen(false);
       setProjectSettingsProjectId('');
       setProjectSettingsNameDraft('');
-      previousTokenRef.current = null;
-      return;
+    } else {
+      setInvited(false);
     }
-
-    // `token` changes not only on login/logout but also on company/project switching
-    // (because the API returns a new access token with updated workspace context).
-    // We only want to auto-open the project list on the first login (null -> token).
-    // Otherwise company tabs would unexpectedly jump back to the project list.
-    if (!previousTokenRef.current) {
-      setIsProjectHomeOpen(true);
-    }
-    void app.loadMyCompanies();
-    void app.loadMyProjects();
-
-    previousTokenRef.current = app.token;
   }, [app.token]);
 
   const currentCompany = app.companies.find((item) => item.id === app.activeCompanyId) || null;
@@ -171,7 +202,7 @@ export function App() {
   const isEditor = app.currentUserRole === 'EDITOR';
   const canUseCompanyAdminTabs = isCompanyOwner;
   const canManageTimeline = app.currentUserRole === 'ADMIN' || app.currentUserRole === 'EDITOR';
-  const canSeedDemoWorkspace = app.currentUserRole === 'ADMIN' || app.currentUserRole === 'EDITOR';
+  const canSeedDemoWorkspace = app.currentUserRole === 'ADMIN';
   const canViewParticipants = isOwner || isEditor;
   const canInviteParticipants = Boolean(settingsProjectAccess?.isOwner);
   const projectMemberSearchValue = projectMemberSearch.trim().toLowerCase();
@@ -286,6 +317,7 @@ export function App() {
   const openCompanyPlans = () => {
     companyTabReturnRef.current = null;
     setIsProjectHomeOpen(true);
+    setResources(false);
     app.setActiveTab('timeline');
   };
 
@@ -296,7 +328,7 @@ export function App() {
       companyTabReturnRef.current = null;
       if (back) {
         setIsProjectHomeOpen(back.isProjectHomeOpen);
-        app.setActiveTab(back.activeTab as never);
+        app.setActiveTab(back.activeTab);
         return;
       }
 
@@ -332,8 +364,9 @@ export function App() {
   };
 
   const handleCreateDemoProjectSpaceCard = async () => {
-    await app.handleCreateProjectSpace('Demo plan');
-    await app.handleSeedDemoWorkspace();
+    const session = await app.handleCreateProjectSpace('Demo plan');
+    if (!session) return;
+    await app.handleSeedDemoWorkspace(session.accessToken);
     setIsProjectHomeOpen(false);
   };
 
@@ -357,8 +390,8 @@ export function App() {
     await app.handleCopyProjectSpace(projectId, copiedName);
   };
 
-  const handleOpenProject = async (projectId: string) => {
-    await app.handleSwitchProjectSpace(projectId);
+  const handleOpenProject = async (projectId: string, previewYear: number) => {
+    await app.handleSwitchProjectSpace(projectId, previewYear);
     setIsProjectHomeOpen(false);
     setIsProjectSettingsOpen(false);
   };
@@ -401,166 +434,6 @@ export function App() {
 
   const handleImportCompanyXlsx = async (file: File) => {
     await app.handleImportCompanyXlsx(file);
-  };
-
-  const handleAiSourceFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] ?? null;
-    event.currentTarget.value = '';
-
-    setAiSourceFile(file);
-    setAiSheetList([]);
-    setAiSelectedSheet('');
-    setAiNormalizeStatus('');
-    setAiRawDownload(null);
-
-    if (!file || !app.token) {
-      return;
-    }
-
-    try {
-      const sheetsResponse = await api.listCompanyXlsxImportSheets(file, app.token);
-      const sheets = sheetsResponse.sheets;
-      setAiSheetList(sheets);
-
-      const preferredCandidate = sheets.find((sheet) => {
-        const normalized = sheet.trim().toLowerCase();
-        return normalized.includes('задейств') && !normalized.includes('old');
-      });
-      setAiSelectedSheet(preferredCandidate ?? sheets[0] ?? '');
-    } catch {
-      app.pushToast(t.uiAiAssistantFileReadFailed);
-    }
-  };
-
-  const handleAskAiAssistant = async () => {
-    if (!app.token) return;
-
-    const message = aiQuestion.trim();
-    if (!message) {
-      app.pushToast(t.uiAiAssistantQuestionRequired);
-      return;
-    }
-
-    setIsAiAsking(true);
-    try {
-      const result = await api.askImportAssistant(message, app.token);
-      setAiAnswer(result.answer);
-    } catch {
-      app.pushToast(t.uiAiAssistantAskFailed);
-    } finally {
-      setIsAiAsking(false);
-    }
-  };
-
-  const handleNormalizeWithAi = async () => {
-    if (!app.token) return;
-
-    if (!aiSourceFile) {
-      app.pushToast(t.uiAiAssistantNormalizeFileRequired);
-      return;
-    }
-
-    if (!aiSelectedSheet) {
-      app.pushToast(t.uiAiAssistantNormalizeSheetRequired);
-      return;
-    }
-
-    const message = aiQuestion.trim() || t.aiAssistantNormalizeAutoprompt;
-
-    setAiRawDownload(null);
-    setAiNormalizeStatus(`${t.aiAssistantStatusUploading} (1/2)`);
-    setIsAiNormalizing(true);
-    const statusTimers: Array<ReturnType<typeof setTimeout>> = [];
-    statusTimers.push(
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusProcessing} (1/2)`), 350),
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusParsing} (1/2)`), 1200),
-      setTimeout(() => setAiNormalizeStatus(`${t.aiAssistantStatusRetrying} (2/2)`), 4500),
-    );
-
-    try {
-      const result = await api.normalizeAndApplyImportWithAi(message, app.token, {
-        file: aiSourceFile,
-        sheetName: aiSelectedSheet,
-      });
-
-      setAiRawDownload(result.llmRaw);
-
-      await app.loadMyCompanies();
-      await app.loadMyProjects();
-
-      const attemptsText = `${result.attempts.used}/${result.attempts.max}`;
-      setAiNormalizeStatus(
-        `${t.aiAssistantStatusDone} (${attemptsText}) • ${result.apply.company.name} • P:${result.apply.counts.projects} E:${result.apply.counts.employees} A:${result.apply.counts.assignments}`,
-      );
-    } catch (unknownError) {
-      const encodeUtf8ToBase64 = (value: string) => {
-        const bytes = new TextEncoder().encode(value);
-        let binary = '';
-        for (const byte of bytes) {
-          binary += String.fromCharCode(byte);
-        }
-        return btoa(binary);
-      };
-
-      if (unknownError instanceof ApiError) {
-        const payload = unknownError.details as
-          | {
-              llmRaw?: { fileName: string; mimeType: string; fileBase64: string };
-              message?: unknown;
-              error?: unknown;
-              statusCode?: unknown;
-            }
-          | null
-          | undefined;
-
-        const nestedMessage = payload?.message as { llmRaw?: { fileName: string; mimeType: string; fileBase64: string } } | string[] | string | undefined;
-        const rawFromError = payload?.llmRaw ?? (nestedMessage && typeof nestedMessage === 'object' && 'llmRaw' in nestedMessage ? nestedMessage.llmRaw : undefined);
-
-        if (rawFromError?.fileBase64) {
-          setAiRawDownload(rawFromError);
-        } else {
-          const diagnostic = JSON.stringify(
-            {
-              code: unknownError.code,
-              status: unknownError.status,
-              message: unknownError.message,
-              payload: payload ?? null,
-            },
-            null,
-            2,
-          );
-
-          setAiRawDownload({
-            fileName: `llm-error-${Date.now()}.txt`,
-            mimeType: 'text/plain; charset=utf-8',
-            fileBase64: encodeUtf8ToBase64(diagnostic),
-          });
-        }
-      }
-      setAiNormalizeStatus(`${t.aiAssistantStatusFailed} (2/2)`);
-      app.pushToast(t.uiAiAssistantNormalizeFailed);
-    } finally {
-      statusTimers.forEach((timerId) => clearTimeout(timerId));
-      setIsAiNormalizing(false);
-    }
-  };
-
-  const handleDownloadAiRaw = () => {
-    if (!aiRawDownload) return;
-    const binary = atob(aiRawDownload.fileBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-    const blob = new Blob([bytes], { type: aiRawDownload.mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = aiRawDownload.fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
   };
 
   const handleSubmitCompanyModal = async (event: FormEvent) => {
@@ -652,7 +525,7 @@ export function App() {
 
   return (
     <main className="container">
-      <AppHeader
+      {app.restoringView ? <progress aria-label={t.appTitle} /> : <AppHeader
         t={t}
         token={app.token}
         headerActiveTab={headerActiveTab}
@@ -660,6 +533,9 @@ export function App() {
         activeTab={app.activeTab}
         isProjectHomeOpen={isProjectHomeOpen}
         currentProjectName={currentProjectName}
+        workspaceId={app.currentWorkspaceId}
+        resources={resources}
+        onChangePlanView={changePlanView}
         canViewParticipants={canViewParticipants}
         isOwner={isOwner}
         activeCompanyId={app.activeCompanyId}
@@ -683,66 +559,12 @@ export function App() {
         onToggleCompanyTab={toggleCompanyTab}
         onToggleAccountModal={() => setIsAccountModalOpen((prev) => !prev)}
         onChangeLang={setLang}
-      />
-
-      {app.token && isAiImportEnabled ? (
-        <section className="ai-assistant-panel" aria-label={t.aiAssistantTitle}>
-          <div className="ai-assistant-header">{t.aiAssistantTitle}</div>
-          <div className="ai-assistant-controls">
-            <label className="icon-btn" aria-label={t.aiAssistantAttachFile} data-tooltip={t.aiAssistantAttachFile}>
-              <Icon name="upload" />
-              <input type="file" accept=".xlsx" style={{ display: 'none' }} onChange={handleAiSourceFileChange} />
-            </label>
-            <div className="ai-assistant-file">{aiSourceFile?.name || t.aiAssistantNoFile}</div>
-            {aiSheetList.length > 0 ? (
-              <select
-                className="lang-select"
-                aria-label={t.aiAssistantSheet}
-                value={aiSelectedSheet}
-                onChange={(event) => setAiSelectedSheet(event.target.value)}
-              >
-                {aiSheetList.map((sheet) => (
-                  <option key={sheet} value={sheet}>
-                    {sheet}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <button
-              type="button"
-              className={`icon-btn magic-wand-btn${isAiNormalizing ? ' is-loading' : ''}`}
-              aria-label={t.aiAssistantNormalize}
-              data-tooltip={t.aiAssistantNormalize}
-              onClick={() => void handleNormalizeWithAi()}
-              disabled={isAiAsking || isAiNormalizing || !aiSourceFile || !aiSelectedSheet}
-            >
-              <Icon name="wand" />
-            </button>
-            {aiNormalizeStatus ? <div className="ai-assistant-status">{aiNormalizeStatus}</div> : null}
-            {aiRawDownload ? (
-              <button type="button" className="btn ghost-btn ai-assistant-download-btn" onClick={handleDownloadAiRaw}>
-                {t.aiAssistantDownloadRaw}
-              </button>
-            ) : null}
-          </div>
-          <div className="ai-assistant-row">
-            <input
-              className="text-input"
-              value={aiQuestion}
-              onChange={(event) => setAiQuestion(event.target.value)}
-              placeholder={t.aiAssistantPlaceholder}
-            />
-            <button type="button" className="btn" onClick={() => void handleAskAiAssistant()} disabled={isAiAsking || isAiNormalizing}>
-              {isAiAsking ? t.aiAssistantAsking : t.aiAssistantAsk}
-            </button>
-          </div>
-          {aiAnswer ? <pre className="ai-assistant-answer">{aiAnswer}</pre> : null}
-        </section>
-      ) : null}
+      />}
 
       {!app.token ? (
         <AuthGate
           isOpen={!app.token}
+          invited={invited}
           t={t}
           authMode={authMode}
           setAuthMode={setAuthMode}
@@ -779,19 +601,8 @@ export function App() {
                   onOpenProjectSettingsById={handleOpenProjectSettingsById}
                   onCreateDemoProjectSpaceCard={handleCreateDemoProjectSpaceCard}
                   onCreateProjectSpaceCard={handleCreateProjectSpaceCard}
-                  renderPlanStats={(projectsCount, totalAllocationPercent, peakAllocationPercent, monthlyLoadStats) => {
-                    const monthlyAverageValues = monthlyLoadStats.map((entry) => entry.avgAllocationPercent);
-                    const loadAvg = Number.isFinite(totalAllocationPercent)
-                      ? totalAllocationPercent
-                      : monthlyAverageValues.length > 0
-                        ? monthlyAverageValues.reduce((sum, value) => sum + value, 0) / monthlyAverageValues.length
-                        : 0;
-                    const loadMax = Number.isFinite(peakAllocationPercent)
-                      ? peakAllocationPercent
-                      : monthlyAverageValues.length > 0
-                        ? Math.max(...monthlyAverageValues)
-                        : loadAvg;
-                    const miniChartScaleMax = Math.max(100, loadMax, ...monthlyAverageValues, 1);
+                  renderPlanStats={({ projectsCount, previewYear, hasAssignments, totalAllocationPercent, peakAllocationPercent, monthlyLoadStats }) => {
+                    const miniChartScaleMax = Math.max(100, peakAllocationPercent);
 
                     return (
                       <>
@@ -800,14 +611,15 @@ export function App() {
                             <Icon name="grid" size={12} />
                             <span>{projectsCount}</span>
                           </span>
-                          <span className="project-space-card-stat" data-tooltip={t.planLoadStat}>
+                          <span className="project-space-card-stat">{previewYear}</span>
+                          {hasAssignments && <span className="project-space-card-stat" data-tooltip={t.planLoadStat}>
                             <Icon name="users" size={12} />
-                            <span>{`avg ${loadAvg.toFixed(1)}% · max ${loadMax.toFixed(1)}%`}</span>
-                          </span>
+                            <span>{`${t.planAvg} ${totalAllocationPercent.toFixed(1)}% · ${t.planPeak} ${peakAllocationPercent.toFixed(1)}%`}</span>
+                          </span>}
                         </div>
-                        <div className="project-space-mini-load" aria-label={t.planLoadStat}>
+                        {hasAssignments ? <div className="project-space-mini-load" aria-label={t.planLoadStat}>
                           {monthlyLoadStats.map((entry) => {
-                            const barHeight = Math.max(8, Math.min(100, (entry.avgAllocationPercent / miniChartScaleMax) * 100));
+                            const barHeight = Math.min(100, (entry.avgAllocationPercent / miniChartScaleMax) * 100);
                             return (
                               <span
                                 key={`plan-month-load-${entry.month}`}
@@ -817,7 +629,7 @@ export function App() {
                               />
                             );
                           })}
-                        </div>
+                        </div> : <small>{t.noAssignments}</small>}
                       </>
                     );
                   }}
@@ -826,6 +638,8 @@ export function App() {
 
           <ProjectSettingsModal
             isOpen={isProjectSettingsOpen}
+            projectId={editingProjectId}
+            token={app.token}
             t={t}
             isOwner={isOwner}
             canInviteParticipants={canInviteParticipants}
@@ -858,9 +672,14 @@ export function App() {
             onSubmit={handleSubmitCompanyModal}
           />
 
-          {!isProjectHomeOpen ? (
+          {!isProjectHomeOpen && !app.restoringView ? (
             <CompanyTabsContent
               app={app}
+              resources={resources}
+              onShowEmployee={(employee) => {
+                Object.assign(app.planPosition.current, { employee, department: '', projectsTop: 0, benchTop: undefined });
+                changePlanView(false);
+              }}
               t={t}
               locale={locale}
               months={MONTHS_BY_LANG[lang]}

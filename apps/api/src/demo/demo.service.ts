@@ -277,6 +277,7 @@ export class DemoService {
         }),
         this.prisma.costRate.findMany({
           where: {
+            workspaceId,
             employeeId: { in: employeeIds },
             validFrom: { lte: today },
             OR: [{ validTo: null }, { validTo: { gte: today } }],
@@ -294,7 +295,7 @@ export class DemoService {
         .map((employee) => {
           const monthlySalaryUsd = this.resolveMonthlySalaryUsd(employee.grade, employee.role?.name);
           return {
-            workspaceId: employee.workspaceId,
+            workspaceId,
             employeeId: employee.id,
             roleId: null,
             amountPerHour: this.toHourly(monthlySalaryUsd),

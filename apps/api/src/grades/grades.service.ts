@@ -4,27 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { CreateGradeDto } from './dto/create-grade.dto';
 import { UpdateGradeDto } from './dto/update-grade.dto';
 
-const DEFAULT_GRADES = [
-  { name: 'junior', colorHex: '#64B5F6' },
-  { name: 'junior+', colorHex: '#42A5F5' },
-  { name: 'middle', colorHex: '#4DB6AC' },
-  { name: 'middle+', colorHex: '#26A69A' },
-  { name: 'senior', colorHex: '#FFB74D' },
-  { name: 'senior+', colorHex: '#FFA726' },
-  { name: 'team lead', colorHex: '#BA68C8' },
-  { name: 'head of', colorHex: '#9575CD' },
-];
-
-const LEGACY_GRADE_RENAMES: Array<{ from: string; to: string }> = [
-  { from: 'джу', to: 'junior' },
-  { from: 'джун+', to: 'junior+' },
-  { from: 'мидл', to: 'middle' },
-  { from: 'мидл+', to: 'middle+' },
-  { from: 'синьйор', to: 'senior' },
-  { from: 'синьйор+', to: 'senior+' },
-  { from: 'лид', to: 'team lead' },
-  { from: 'рук-отдела', to: 'head of' },
-];
+import { DEFAULT_GRADES, LEGACY_GRADE_RENAMES } from './grade-catalog';
 
 @Injectable()
 export class GradesService {
