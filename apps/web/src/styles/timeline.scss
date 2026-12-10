@@ -1379,6 +1379,7 @@ button.assignment-column-add {
 @container (width < 18px) {
   .assignment-column-value {
     writing-mode: vertical-rl;
+    rotate: 180deg;
     font-size: min(100cqw, 10px);
     -webkit-text-stroke-width: 1px;
   }
@@ -1678,6 +1679,7 @@ button.assignment-column-add {
   .project-share-value {
     font-size: 8px;
     writing-mode: vertical-rl;
+    rotate: 180deg;
   }
 }
 
